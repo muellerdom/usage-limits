@@ -49,18 +49,33 @@ The desktop screenshot uses sample quota readings.
 
 ## Install
 
-Download the source with **Code → Download ZIP** on GitHub, extract it, and open a terminal in the folder containing this README. Keep the folder in a permanent location before setting up Claude Code.
+### macOS 14+ · Homebrew
 
-### macOS 14+
+Install [Homebrew](https://brew.sh/) and the Xcode Command Line Tools if needed (`xcode-select --install`). Then run:
 
-Install Xcode or the Command Line Tools with Swift 5.9 or newer. Run `xcode-select --install` if needed.
+```sh
+brew tap muellerdom/usage-limits https://github.com/muellerdom/usage-limits
+brew install muellerdom/usage-limits/usage-limits
+open "$(brew --prefix usage-limits)/libexec/Usage Limits.app"
+```
+
+Homebrew builds and signs the app on your Mac. To update it, run `brew upgrade muellerdom/usage-limits/usage-limits`. Click the menu bar icons to see your full overview. If all providers are disabled, click the gear.
+
+<details>
+<summary>Build directly from source on macOS</summary>
+
+Download the source with **Code → Download ZIP** on GitHub and extract it. Open a terminal in the folder containing this README. Use Xcode or the Command Line Tools with Swift 5.9 or newer.
 
 ```sh
 ./build.sh
 open "build/Usage Limits.app"
 ```
 
-The build runs the Swift tests and signs the app locally. You can move the app to Applications and add it to Login Items. Click the menu bar icons to see your full overview. If all providers are disabled, click the gear.
+You can move the app to Applications and add it to Login Items. Move it before setting up the Claude Code hook so its path stays stable.
+
+</details>
+
+For Windows or Linux, download and extract the source with **Code → Download ZIP**. Keep the folder in a permanent location before setting up Claude Code.
 
 ### Windows 11 · x64
 
@@ -104,7 +119,7 @@ For multiple pools in the same group, the icon shows the lowest available percen
 
 ### Claude Code hook
 
-Merge the following entry into `~/.claude/settings.json`. On macOS use **Set up… → Copy settings** to get the installed path. On Linux replace both example paths with absolute paths. On Windows use the virtual environment’s `Scripts/python.exe` and forward slashes in both absolute paths, for example `C:/Users/Alex/usage-limits/.venv/Scripts/python.exe`.
+Merge the following entry into `~/.claude/settings.json`. On macOS use **Set up… → Copy settings** to get the installed path. For a Homebrew installation, use the absolute path from `command -v usage-limits` as the executable so the hook continues to work after upgrades. On Linux replace both example paths with absolute paths. On Windows use the virtual environment’s `Scripts/python.exe` and forward slashes in both absolute paths, for example `C:/Users/Alex/usage-limits/.venv/Scripts/python.exe`.
 
 ```json
 {
