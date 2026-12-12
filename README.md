@@ -19,7 +19,7 @@ The script runs the quota tests, builds for the current Mac and signs the bundle
 
 - **Antigravity** uses [agy usage --json](https://antigravity.google/docs/cli/commands/usage/). Sign in to the CLI with your Google account and verify that command returns usage groups.
 - **Codex** uses the local [Codex app server](https://developers.openai.com/codex/app-server/) and its `account/rateLimits/read` request. Run `codex login` and choose ChatGPT. An API key alone may have no weekly allowance.
-- **Claude Code** uses the [status line](https://code.claude.com/docs/en/statusline) of a signed-in subscription session. Click **Copy statusLine settings** in the panel. Merge the copied entry into `~/.claude/settings.json`, preserving other keys. Restart Claude Code and use it to receive the first reading. The app does not edit your settings.
+- **Claude Code** uses the [status line](https://code.claude.com/docs/en/statusline) of a signed-in subscription session. Click **Set up…** beside Claude Code and choose **Copy settings**. Merge the copied entry into `~/.claude/settings.json`, preserving other keys. Restart Claude Code and use it to receive the first reading. The app does not edit your settings.
 
 If you already have a custom Claude status line, keep it and pass a copy of its JSON input to the app from your existing script. For example, with the app installed in Applications, use this Bash snippet before your script consumes stdin.
 

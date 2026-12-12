@@ -19,10 +19,10 @@ struct Limit {
 
     var label: String {
         switch minutes {
-        case 10080: "Weekly limit"
-        case 300: "5h limit"
-        case 1440: "Daily limit"
-        default: "\(minutes) min limit"
+        case 10080: "Weekly"
+        case 300: "5 hours"
+        case 1440: "Daily"
+        default: "\(minutes) min"
         }
     }
 
@@ -30,6 +30,13 @@ struct Limit {
         if let reset, reset <= now { return nil }
         guard let remaining, remaining.isFinite else { return nil }
         return max(0, min(100, remaining))
+    }
+
+    func percentage(at now: Date) -> String {
+        guard let value = value(at: now) else { return "—" }
+        if value > 0 && value < 1 { return "<1% left" }
+        if value > 99 && value < 100 { return ">99% left" }
+        return "\(Int(value.rounded()))% left"
     }
 
     func countdown(at now: Date) -> String? {

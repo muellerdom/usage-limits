@@ -42,7 +42,6 @@ final class Monitor: ObservableObject {
     @Published var busy = Set<Service>()
     @Published var failed = Set<Service>()
     @Published var now = Date()
-    @Published var copied = false
     var updateIcons: () -> Void = {}
 
     func refresh(_ services: [Service] = Service.allCases) {
@@ -78,24 +77,23 @@ struct Row: View {
     var body: some View {
         let value = limit.value(at: now)
         let color = Color(nsColor: quotaColor(value))
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(limit.label)
-                if let time = limit.countdown(at: now) {
-                    Text(time).font(.caption).foregroundStyle(.secondary)
-                        .help(limit.reset?.formatted() ?? "")
-                }
+        HStack(spacing: 6) {
+            Text(limit.label).frame(width: 50, alignment: .leading)
+            if let time = limit.countdown(at: now) {
+                Text(time).font(.system(size: 10)).foregroundStyle(.secondary)
+                    .help(limit.reset?.formatted() ?? "")
             }
-            Spacer()
-            Text(value.map { "\(Int($0.rounded()))% left" } ?? "—")
-                .monospacedDigit().fontWeight(.medium)
+            Spacer(minLength: 0)
+            Text(limit.percentage(at: now))
+                .fontWeight(.medium)
+                .foregroundStyle(value.map { $0 <= 10 } == true ? color : Color.primary)
             ZStack {
-                Circle().stroke(.secondary.opacity(0.25), lineWidth: 3)
+                Circle().stroke(value == 0 ? color.opacity(0.55) : Color.secondary.opacity(0.2), lineWidth: 2)
                 Circle().trim(from: 0, to: (value ?? 0) / 100)
-                    .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-            }.frame(width: 16, height: 16).padding(.leading, 3)
-        }.frame(minHeight: 28)
+            }.frame(width: 11, height: 11)
+        }.font(.system(size: 11)).monospacedDigit().frame(height: 17)
     }
 }
 
@@ -104,70 +102,68 @@ struct Panel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Usage").font(.title3.bold())
-                Spacer()
-                Button { monitor.refresh() } label: {
-                    Image(systemName: "arrow.clockwise")
-                }.help("Refresh usage").disabled(!monitor.busy.isEmpty)
-                Button { NSApp.terminate(nil) } label: {
-                    Image(systemName: "power")
-                }.help("Quit Usage Limits").padding(.leading, 6)
-            }.buttonStyle(.plain).padding(16)
-            Divider()
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Service.allCases, id: \.self) { service in
-                        if service != .antigravity { Divider() }
-                        section(service).padding(16)
-                    }
-                }
-            }.scrollBounceBehavior(.basedOnSize)
-        }.frame(width: 330)
+            ForEach(Service.allCases, id: \.self) { service in
+                if service != .antigravity { Divider() }
+                section(service).padding(.horizontal, 12).padding(.vertical, 9)
+            }
+        }.frame(width: 268).fixedSize(horizontal: false, vertical: true)
     }
 
     func section(_ service: Service) -> some View {
         let snapshot = monitor.data[service]
-        return VStack(alignment: .leading, spacing: 11) {
-            HStack {
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
                 Image(nsImage: logo(service, monitor.weekly(service)))
-                Text(service.rawValue).font(.headline)
+                    .resizable().frame(width: 14, height: 14)
+                Text(service.rawValue).font(.system(size: 12, weight: .semibold))
+                    .help(snapshot.map { "Updated \($0.date.formatted())" } ?? "No reading")
                 Spacer()
                 if monitor.busy.contains(service) {
-                    ProgressView().controlSize(.small)
-                } else if let snapshot {
-                    Text(snapshot.date, style: .relative).font(.caption).foregroundStyle(.secondary)
-                        .help("Last reading · \(snapshot.date.formatted())")
+                    ProgressView().controlSize(.mini)
+                } else if monitor.failed.contains(service) {
+                    if service == .claude {
+                        Button("Set up…", action: setupClaude).foregroundStyle(Color.accentColor)
+                    } else {
+                        Text("Unavailable").foregroundStyle(.secondary)
+                            .help(service == .codex ? "Run codex login" : "Check agy usage --json")
+                    }
                 }
-            }
+                if service == .antigravity {
+                    Button { monitor.refresh() } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }.disabled(!monitor.busy.isEmpty).help("Refresh usage")
+                    Button { NSApp.terminate(nil) } label: {
+                        Image(systemName: "power")
+                    }.help("Quit Usage Limits").padding(.leading, 3)
+                }
+            }.font(.system(size: 11)).buttonStyle(.plain)
             if let snapshot {
                 ForEach(snapshot.pools.indices, id: \.self) { i in
                     let pool = snapshot.pools[i]
                     if !pool.name.isEmpty && (snapshot.pools.count > 1 || pool.name != service.rawValue) {
-                        Text(pool.name).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(pool.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.top, 3)
                     }
                     let limits = pool.limits.sorted { $0.minutes > $1.minutes }
                     ForEach(limits.indices, id: \.self) { j in
                         Row(limit: limits[j], now: monitor.now)
                     }
                 }
-            } else if monitor.failed.contains(service) {
-                switch service {
-                case .antigravity: Text("Check your sign-in with agy usage --json.").font(.callout)
-                case .codex: Text("Install Codex CLI and run codex login with ChatGPT.").font(.callout)
-                case .claude:
-                    Text("Add the statusLine entry to ~/.claude/settings.json, then use Claude Code.").font(.callout)
-                    Button(monitor.copied ? "Copied settings" : "Copy statusLine settings") {
-                        let path = Bundle.main.executableURL!.path.replacingOccurrences(of: "'", with: "'\\''")
-                        let settings = ["statusLine": ["type": "command", "command": "'\(path)' --claude-status"]]
-                        let json = try! JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .withoutEscapingSlashes])
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(String(decoding: json, as: UTF8.self), forType: .string)
-                        monitor.copied = true
-                    }.controlSize(.small)
-                }
             }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func setupClaude() {
+        let alert = NSAlert()
+        alert.messageText = "Connect Claude Code"
+        alert.informativeText = "Merge the statusLine entry into ~/.claude/settings.json. Keep any existing settings, then restart Claude Code and use it to receive your first reading."
+        alert.addButton(withTitle: "Copy settings")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let path = Bundle.main.executableURL!.path.replacingOccurrences(of: "'", with: "'\\''")
+        let settings = ["statusLine": ["type": "command", "command": "'\(path)' --claude-status"]]
+        let json = try! JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .withoutEscapingSlashes])
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(String(decoding: json, as: UTF8.self), forType: .string)
     }
 }
 
@@ -180,7 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.target = self
         item.button?.action = #selector(toggle)
         popup.behavior = .transient
-        popup.contentViewController = NSHostingController(rootView: Panel(monitor: monitor).frame(height: 560))
+        let controller = NSHostingController(rootView: Panel(monitor: monitor))
+        controller.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
+        popup.contentViewController = controller
         monitor.updateIcons = { [weak self] in self?.drawIcons() }
         drawIcons()
         monitor.refresh()

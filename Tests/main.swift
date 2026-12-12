@@ -62,3 +62,7 @@ assert(rpc.weekly(at: now) == 71)
 let command = try Providers.run(.antigravity, executable: cli, paths: ["/bin"])
 assert(command.weekly(at: now) == 50)
 print("CLI integration tests passed")
+
+for (amount, label) in [(0.0, "0% left"), (0.25, "<1% left"), (99.8, ">99% left"), (100, "100% left")] {
+    assert(Limit(minutes: 300, remaining: amount, reset: nil).percentage(at: now) == label)
+}
