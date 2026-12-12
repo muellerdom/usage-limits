@@ -6,11 +6,24 @@ let sample = Data(#"""
   {"name":"Gemini","buckets":[
     {"window":"weekly","remaining_fraction":0.07,"reset_time":"2030-01-02T03:04:05.001Z"},
     {"window":"5h","remaining_fraction":0.79}]},
-  {"name":"Other","buckets":[{"window":"weekly","remaining_fraction":0}]}
+  {"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0}]}
 ]}}}
 """#.utf8)
 let agy = try Parse.agy(sample)
-assert(agy.weekly(at: now) == 0)
+assert(agy.weekly(at: now)?.rounded() == 7)
+assert(agy.weekly(at: now, group: .agyClaude) == 0)
+assert(agy.weekly(at: .distantFuture) == nil)
+assert(Snapshot(pools: [agy.pools[1]]).weekly(at: now) == nil)
+assert(Snapshot(pools: [agy.pools[0]]).weekly(at: now, group: .agyClaude) == nil)
+assert(agy.pools[1].name == "Claude")
+let current = try Parse.agy(Data(#"""
+{"command":{"data":{"groups":[
+  {"name":"Claude","buckets":[{"window":"weekly","remaining_fraction":0}]},
+  {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.04}]}
+]}}}
+"""#.utf8))
+assert(current.weekly(at: now) == 4)
+assert(current.weekly(at: now, group: .agyClaude) == 0)
 assert(agy.pools[0].limits[0].remaining?.rounded() == 7)
 assert(agy.pools[0].limits[0].reset != nil)
 assert(agy.pools[0].limits[1].remaining == 79)
@@ -66,3 +79,37 @@ print("CLI integration tests passed")
 for (amount, label) in [(0.0, "0% left"), (0.25, "<1% left"), (99.8, ">99% left"), (100, "100% left")] {
     assert(Limit(minutes: 300, remaining: amount, reset: nil).percentage(at: now) == label)
 }
+
+assert(percentageText(nil) == "—")
+assert(percentageText(48.7) == "49%")
+
+assert(ProviderItem.ordered([]) == [.service(.antigravity), .agyClaude, .service(.codex), .service(.claude)])
+assert(ProviderItem.ordered(["Codex", "Codex", "unknown", "AGY + Claude"]) ==
+       [.service(.codex), .agyClaude, .service(.antigravity), .service(.claude)])
+
+assert(agy.remaining(.fiveHours, at: now) == 79)
+assert(agy.remaining(.fiveHours, at: now, group: .agyClaude) == nil)
+assert(codex.remaining(.fiveHours, at: now)?.rounded() == 10)
+assert(claude.remaining(.fiveHours, at: now) == 100)
+
+let feed = try UsageFeed.parse(Data(#"{"weekly":23,"fiveHour":97,"weeklyReset":"2030-01-01T00:00:00Z"}"#.utf8))
+assert(feed.weekly(at: now) == 23 && feed.weekly(at: .distantFuture) == nil)
+assert(feed.remaining(.fiveHours, at: now) == 97)
+for invalid in ["{}", #"{"weekly":101}"#, #"{"fiveHour":true}"#, #"{"weekly":-1}"#] {
+    assert((try? UsageFeed.parse(Data(invalid.utf8))) == nil)
+}
+assert(UsageFeed.valid(URL(string: "https://example.org/usage")!))
+assert(!UsageFeed.valid(URL(string: "http://example.org/usage")!))
+assert(!UsageFeed.valid(URL(string: "https://example.org/usage?key=abc")!))
+assert(ProviderItem.ordered(["Sample"], custom: ["Sample"]).first == .service(.custom("Sample")))
+print("Feed and quota window tests passed")
+assert(Limit(minutes: 300, remaining: 1, reset: Date(timeIntervalSince1970: 1e99)).countdown(at: now) == nil)
+let oversized = try FileHandle(forReadingFrom: temporary)
+assert((try? Providers.boundedRead(oversized, limit: 1)) == nil)
+try oversized.close()
+assert(PercentageMode.threshold.shows(20, threshold: 20))
+assert(PercentageMode.threshold.shows(0, threshold: 0))
+assert(!PercentageMode.threshold.shows(20.1, threshold: 20))
+assert(!PercentageMode.threshold.shows(nil, threshold: 20))
+assert(PercentageMode.right.shows(100, threshold: 20))
+assert(!PercentageMode.off.shows(1, threshold: 20))

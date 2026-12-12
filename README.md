@@ -1,45 +1,127 @@
 # Usage Limits
 
-A native macOS menu bar app for Antigravity, Codex and Claude Code. The three logos show weekly quota remaining, from red through yellow to green. Gray means there is no current weekly reading. Hover for percentages or click to see all reported pools, reset countdowns and shorter windows.
+See how much AI quota you have left before starting your next task. Usage Limits lives in the macOS menu bar or the Windows and Linux system tray. Each logo fills from left to right with the remaining allowance.
 
-When a service reports several weekly pools, its logo shows the lowest known percentage. This keeps shared model limits together. An expired window shows a dash until the service reports a new reading.
+[Install](#install) · [Connect a provider](#connect-a-provider) · [Add a JSON feed](#add-a-json-feed) · [Privacy](#privacy-and-security) · [Tests](#tests)
 
-## Build and run
+<p align="center">
+  <img src="docs/providers.png" width="560" alt="Provider settings with independent weekly and five-hour choices, a 13 percent threshold and automatic save confirmation">
+</p>
 
-Requires macOS 14 or later and Xcode or its Command Line Tools with Swift 5.9 or later.
+## Choose what you see
+
+- **Weekly or 5 hours** — choose independently for each icon in **Providers**. The overview keeps both windows and reset countdowns visible.
+- **Percentage** — choose **Off**, **Always** or **At or below**. The default for new installs is 20%. At that setting, 20% appears and 21% stays hidden. Pick any threshold from 0 to 100. Existing macOS preferences for Off and Always are preserved.
+- **AGY + Claude** — the Antigravity icon shows Gemini. The small plus identifies the separate Claude allowance reported by Antigravity. Both use one request. Claude Code has its own source.
+- **Automatic updates** — enabled sources refresh every minute, with a 30-second check for Claude’s local snapshot. Opening the menu requests readings at least 15 seconds old. Use **Refresh** for an immediate check. A provider can report older data.
+- **Saved settings** — use the arrows to reorder providers. A green check confirms changes. Gray indicates zero or unavailable usage. A dash means no valid reading for the selected window.
+
+## Install
+
+Download the source with **Code → Download ZIP** on GitHub, extract it, and open a terminal in the folder containing this README. Keep the folder in a permanent location before setting up Claude Code.
+
+### macOS 14+
+
+Install Xcode or the Command Line Tools with Swift 5.9 or newer. Run `xcode-select --install` if needed.
 
 ```sh
 ./build.sh
 open "build/Usage Limits.app"
 ```
 
-The script runs the quota tests, builds for the current Mac and signs the bundle locally. There are no package dependencies. Move the app to its permanent location before configuring Claude Code. To start automatically, add it to Login Items in System Settings.
+The build runs the Swift tests and signs the app locally. You can move the app to Applications and add it to Login Items. Click the menu bar icons to see your full overview. If all providers are disabled, click the gear.
 
-## Connect your accounts
+### Windows 11 · x64
 
-- **Antigravity** uses [agy usage --json](https://antigravity.google/docs/cli/commands/usage/). Sign in to the CLI with your Google account and verify that command returns usage groups.
-- **Codex** uses the local [Codex app server](https://developers.openai.com/codex/app-server/) and its `account/rateLimits/read` request. Run `codex login` and choose ChatGPT. An API key alone may have no weekly allowance.
-- **Claude Code** uses the [status line](https://code.claude.com/docs/en/statusline) of a signed-in subscription session. Click **Set up…** beside Claude Code and choose **Copy settings**. Merge the copied entry into `~/.claude/settings.json`, preserving other keys. Restart Claude Code and use it to receive the first reading. The app does not edit your settings.
+Install [Python 3.13](https://www.python.org/downloads/windows/) with the Python launcher. In PowerShell, run the following from the extracted folder.
 
-If you already have a custom Claude status line, keep it and pass a copy of its JSON input to the app from your existing script. For example, with the app installed in Applications, use this Bash snippet before your script consumes stdin.
-
-```bash
-input=$(cat)
-printf '%s' "$input" | "/Applications/Usage Limits.app/Contents/MacOS/UsageLimits" --claude-status
-exec <<< "$input"
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r desktop\requirements.txt
+.\.venv\Scripts\pythonw.exe desktop\usage_limits.py
 ```
 
-The standalone hook produces no terminal text. Remove the hook if you uninstall the app. Claude readings update when Claude Code provides quota data. The app checks the local snapshot every 30 seconds. An idle session may show an older reading. Antigravity and Codex refresh every five minutes and after wake. The refresh button checks all three sources immediately.
+Use `python.exe` instead of `pythonw.exe` to see startup errors. Check the tray overflow area for hidden icons. The client looks for native `codex.exe` and `agy.exe` on PATH. A shell alias or a standalone npm `.cmd` shim will not work.
 
-## Troubleshooting and privacy
+### Linux · Ubuntu 24.04 x86-64
 
-The app looks in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and its inherited PATH. Apps launched from Finder may have a different PATH from your shell. Run the following from the repository to check availability without printing account details.
+Run in a desktop session. On other distributions install equivalent Python, Qt platform and graphics libraries. The [Qt tray documentation](https://doc.qt.io/qtforpython-6/PySide6/QtWidgets/QSystemTrayIcon.html) describes supported desktops.
 
 ```sh
-"build/Usage Limits.app/Contents/MacOS/UsageLimits" --check
-"build/Usage Limits.app/Contents/MacOS/UsageLimits" --verify-icons
+sudo apt update
+sudo apt install python3-venv libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 \
+  libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0
+python3 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: -r desktop/requirements.txt
+.venv/bin/python desktop/usage_limits.py
 ```
 
-Provider CLIs handle network requests and sign-in. Usage Limits doesn't read token files or send prompts. Only Claude percentages and reset timestamps are saved by the app, in `~/Library/Caches/UsageLimits/claude.json`. The app ignores other status line fields.
+On Windows and Linux, click a tray icon to open the overview or right-click for actions. The desktop controls tray order and may place percentage badges separately from logos. The arrows control overview order. Closing the window keeps the app running when a tray is available. Use **Quit Usage Limits** to exit. If no tray is detected, keep the overview window open.
 
-Service icons come from [Lobe Icons](https://github.com/lobehub/lobe-icons), with SVG dimensions and fill normalized for AppKit. See [the included MIT license](Resources/LobeHub-LICENSE.txt). Trademarks belong to their respective owners.
+## Connect a provider
+
+Sign in with the provider’s own tools. Enable the corresponding entry in **Providers**. On macOS **Set up…** copies the command or settings.
+
+| Provider | Where the numbers come from | First check |
+| --- | --- | --- |
+| Antigravity | [Antigravity CLI usage groups](https://antigravity.google/docs/cli/commands/usage/) | Sign in with Google and run `agy usage --json`. |
+| Codex | [Local app server](https://developers.openai.com/codex/app-server/), `account/rateLimits/read` | Run `codex login` and choose ChatGPT. An API key may have no weekly allowance. |
+| Claude Code | [Status line input](https://code.claude.com/docs/en/statusline) from a subscription session | Set up the hook below and use Claude Code to generate a reading. |
+| Custom | Local JSON file or direct HTTPS response | Open **Add Provider…** and choose [example.json](Resources/example.json). |
+
+For multiple pools in the same group, the icon shows the lowest available percentage for its selected window. Expired readings stay unavailable until the provider supplies a new window.
+
+### Claude Code hook
+
+Merge the following entry into `~/.claude/settings.json`. On macOS use **Set up… → Copy settings** to get the installed path. On Linux replace both example paths with absolute paths. On Windows use the virtual environment’s `Scripts/python.exe` and forward slashes in both absolute paths, for example `C:/Users/Alex/usage-limits/.venv/Scripts/python.exe`.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "\"/home/alex/usage-limits/.venv/bin/python\" \"/home/alex/usage-limits/desktop/usage_limits.py\" --claude-status"
+  }
+}
+```
+
+If you already use a custom status line, keep it and pass a copy of its JSON input to the command above. The hook produces no terminal text. Restart Claude Code and use it to receive the first reading. An idle session can leave an older snapshot. Remove the hook when uninstalling.
+
+## Add a JSON feed
+
+Give the provider a unique name. Choose a local file or paste a direct HTTPS URL. An exporter must update the data. Include either or both **remaining** percentages from 0 to 100. Reset times are optional ISO 8601 timestamps.
+
+```json
+{
+  "weekly": 72,
+  "fiveHour": 41,
+  "weeklyReset": "2030-01-07T00:00:00Z",
+  "fiveHourReset": "2030-01-01T05:00:00Z"
+}
+```
+
+Choose **5 hours** if only that window is available. Files and responses are limited to 64 KiB. HTTPS feeds must return HTTP 200 without authentication, query strings or redirects. Removing a provider leaves the source untouched.
+
+## Privacy and security
+
+- Use trusted CLI installations and directories on PATH. The app starts the local CLI with your user permissions. It does not need your API key. Keep secrets out of feed URLs, including their paths.
+- Custom HTTPS feeds contact the configured host directly. Only add feeds and local files you trust. No telemetry or separate account is required.
+- macOS stores choices in preferences and Claude’s snapshot in `~/Library/Caches/UsageLimits/claude.json`. Windows uses `%LOCALAPPDATA%/UsageLimits`. Linux uses `$XDG_CONFIG_HOME/UsageLimits` or `~/.config/UsageLimits`. Settings include source paths and URLs. The Claude hook saves percentages and reset times only.
+
+## Tests
+
+```sh
+# macOS
+./build.sh
+"build/Usage Limits.app/Contents/MacOS/UsageLimits" --verify-icons
+# Optional live CLI check without printing account details
+"build/Usage Limits.app/Contents/MacOS/UsageLimits" --check
+
+# Linux, after installing the Qt client
+.venv/bin/python desktop/test_usage.py -v
+```
+
+On Windows run `.\.venv\Scripts\python.exe desktop\test_usage.py -v`. The desktop tests use sample data, mocked HTTPS responses and an offscreen Qt window. They do not require provider accounts.
+
+## Credits
+
+Service logos come from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [included MIT license](Resources/LobeHub-LICENSE.txt). Trademarks belong to their owners. The Windows and Linux client uses [Qt for Python](https://pypi.org/project/PySide6-Essentials/).
