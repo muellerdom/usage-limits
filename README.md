@@ -15,7 +15,7 @@ See how much AI quota you have left before starting your next task. Usage Limits
   <img src="docs/sample-desktop.png" width="860" alt="macOS desktop screenshot showing Usage Limits in the menu bar and the compact overview with sample quota values">
 </p>
 
-The screenshot is cropped to the Usage Limits menu and uses sample quota readings.
+The desktop screenshot uses sample quota readings.
 
 <details>
 <summary>Menu bar and overview close-ups</summary>
