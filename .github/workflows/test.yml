@@ -26,6 +26,7 @@ jobs:
           python-version: '3.13'
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0
-      - run: python -m pip install --only-binary=:all: -r desktop/requirements.txt
+      - run: |
+          python -m pip install --only-binary=:all: -r desktop/requirements.txt
       - run: python -m pip check
       - run: python desktop/test_usage.py -v
