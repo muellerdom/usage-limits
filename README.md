@@ -7,6 +7,15 @@ See how much AI quota you have left before starting your next task. Usage Limits
 ## Screenshots
 
 <p align="center">
+  <img src="docs/sample-desktop.png" width="860" alt="Sample macOS desktop with Usage Limits in the menu bar and the compact provider overview open">
+</p>
+
+The desktop preview uses sample quota readings.
+
+<details>
+<summary>Menu bar and overview close-ups</summary>
+
+<p align="center">
   <img src="docs/menu-bar.png" width="175" alt="macOS menu bar with four provider icons and percentages shown only for AGY + Claude at 19% and Codex at 13%">
 </p>
 
@@ -14,7 +23,7 @@ See how much AI quota you have left before starting your next task. Usage Limits
   <img src="docs/overview.png" width="276" alt="Compact macOS overview showing remaining weekly and five-hour quotas, reset countdowns and refresh controls">
 </p>
 
-The screenshots use sample quota readings.
+</details>
 
 <details>
 <summary>Provider settings</summary>
