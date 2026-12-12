@@ -1,5 +1,10 @@
 # Usage Limits
 
+[![Desktop checks](https://github.com/muellerdom/usage-limits/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/muellerdom/usage-limits/actions/workflows/test.yml)
+[![GitHub stars](https://img.shields.io/github/stars/muellerdom/usage-limits?style=flat&logo=github&color=e8a23a)](https://github.com/muellerdom/usage-limits/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/muellerdom/usage-limits?logo=git&color=5c70d6)](https://github.com/muellerdom/usage-limits/commits/main/)
+[![Platforms: macOS, Windows, Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-168f82)](#install)
+
 See how much AI quota you have left before starting your next task. Usage Limits lives in the macOS menu bar or the Windows and Linux system tray. Each logo fills from left to right with the remaining allowance.
 
 [Install](#install) · [Connect a provider](#connect-a-provider) · [Add a JSON feed](#add-a-json-feed) · [Privacy](#privacy-and-security) · [Tests](#tests)
