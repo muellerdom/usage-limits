@@ -4,9 +4,26 @@ See how much AI quota you have left before starting your next task. Usage Limits
 
 [Install](#install) · [Connect a provider](#connect-a-provider) · [Add a JSON feed](#add-a-json-feed) · [Privacy](#privacy-and-security) · [Tests](#tests)
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/menu-bar.png" width="175" alt="macOS menu bar with four provider icons and percentages shown only for AGY + Claude at 19% and Codex at 13%">
+</p>
+
+<p align="center">
+  <img src="docs/overview.png" width="276" alt="Compact macOS overview showing remaining weekly and five-hour quotas, reset countdowns and refresh controls">
+</p>
+
+The screenshots use sample quota readings.
+
+<details>
+<summary>Provider settings</summary>
+
 <p align="center">
   <img src="docs/providers.png" width="560" alt="Provider settings with independent weekly and five-hour choices, a 13 percent threshold and automatic save confirmation">
 </p>
+
+</details>
 
 ## Choose what you see
 
