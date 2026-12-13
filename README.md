@@ -43,7 +43,13 @@ The screenshots use sample quota readings.
 
 ### Windows 11
 
-Click a provider logo near the clock to see remaining quotas and reset times. The gear opens provider settings.
+Hover over a provider logo near the clock to check the remaining quota for your selected time window.
+
+<p align="center">
+  <img src="docs/windows-tray.png" width="392" alt="Windows 11 taskbar showing the Antigravity tooltip with 72% of the weekly quota remaining">
+</p>
+
+Click the logo to see all providers and reset times. The gear opens provider settings.
 
 <p align="center">
   <img src="docs/windows-flyout.png" width="360" alt="Windows 11 flyout with Codex selected, showing 54% weekly and 81% five-hour allowance remaining">
