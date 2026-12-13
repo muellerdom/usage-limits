@@ -21,6 +21,7 @@ WINDOWS = {"weekly": "Weekly", "fiveHour": "5 hours", "daily": "Daily"}
 ROOT = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CONFIG_HOME") or
             Path.home() / ".config") / "UsageLimits"
 CACHE = ROOT / "claude.json"
+MAX_CLI_BYTES = 1_048_576
 
 
 def store(path, value):
@@ -34,11 +35,14 @@ def store(path, value):
             Path(f.name).unlink(missing_ok=True)
 
 
-def bounded(stream, limit=65536):
+def read_json_object(stream, limit=65536):
     data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Input too large")
-    return json.loads(data)
+    result = json.loads(data)
+    if not isinstance(result, dict):
+        raise ValueError("Expected a JSON object")
+    return result
 
 
 def number(n):
@@ -109,7 +113,7 @@ def feed(source):
     url = validate_source(source)
     if url is None:
         with open(source, "rb") as f:
-            data = bounded(f)
+            data = read_json_object(f)
     else:
         conn = http.client.HTTPSConnection(url.hostname, url.port, timeout=15)
         try:
@@ -117,30 +121,33 @@ def feed(source):
             response = conn.getresponse()
             if response.status != 200:
                 raise ValueError("Feed request failed")
-            data = bounded(response)
+            data = read_json_object(response)
         finally:
             conn.close()
     limits = []
     for key in ("weekly", "fiveHour"):
-        if key in data:
-            value = number(data[key])
-            if not 0 <= value <= 100:
-                raise ValueError("Percentage out of range")
-            limits.append(Limit(key, value, timestamp(data.get(key + "Reset"))))
+        if key not in data:
+            continue
+        value = number(data[key])
+        if not 0 <= value <= 100:
+            raise ValueError("Percentage out of range")
+        limits.append(Limit(key, value, timestamp(data.get(key + "Reset"))))
     if not limits:
         raise ValueError("Missing quota")
     return limits
 
 
 def capture(stream, path=CACHE):
-    rates = bounded(stream, 1048576).get("rate_limits", {})
+    rates = read_json_object(stream, MAX_CLI_BYTES).get("rate_limits", {})
     clean = {}
     for key, window in (("seven_day", "weekly"), ("five_hour", "fiveHour")):
         row = rates.get(key) or {}
-        if row.get("used_percentage") is not None:
-            clean[window] = max(0, min(100, 100 - number(row["used_percentage"])))
-            if row.get("resets_at") is not None:
-                clean[window + "Reset"] = number(row["resets_at"])
+        used = row.get("used_percentage")
+        if used is None:
+            continue
+        clean[window] = max(0, min(100, 100 - number(used)))
+        if row.get("resets_at") is not None:
+            clean[window + "Reset"] = number(row["resets_at"])
     if clean:
         store(path, clean)
 
@@ -172,7 +179,7 @@ def codex(proc):
 
     send({"method": "initialize", "id": 1,
           "params": {"clientInfo": {"name": "usage_limits", "version": "1.0"}}})
-    budget = 1048576
+    budget = MAX_CLI_BYTES
     while budget > 0:
         line = proc.stdout.readline(budget + 1)
         budget -= len(line)
@@ -184,19 +191,22 @@ def codex(proc):
             send({"method": "account/rateLimits/read", "id": 2,
                   "params": {"excludeResetCreditDetails": True}})
         elif reply.get("id") == 2:
-            result = reply["result"]
-            pools = result.get("rateLimitsByLimitId") or {"codex": result.get("rateLimits")}
-            limits = []
-            for key, pool in pools.items():
-                for field in ("secondary", "primary"):
-                    row = pool.get(field) or {}
-                    window = {300: "fiveHour", 10080: "weekly", 1440: "daily"}.get(row.get("windowDurationMins"))
-                    if window:
-                        limits.append(Limit(window, 100 - number(row["usedPercent"]),
-                                            timestamp(row.get("resetsAt")),
-                                            (pool.get("limitName") or key) if len(pools) > 1 else ""))
-            return {CODEX: limits}
+            return {CODEX: codex_limits(reply["result"])}
     raise ValueError("No quota response")
+
+
+def codex_limits(result):
+    pools = result.get("rateLimitsByLimitId") or {"codex": result["rateLimits"]}
+    limits = []
+    for key, pool in pools.items():
+        name = (pool.get("limitName") or key) if len(pools) > 1 else ""
+        for field in ("secondary", "primary"):
+            row = pool.get(field) or {}
+            window = {300: "fiveHour", 10080: "weekly", 1440: "daily"}.get(row.get("windowDurationMins"))
+            if window:
+                limits.append(Limit(window, 100 - number(row["usedPercent"]),
+                                    timestamp(row.get("resetsAt")), name))
+    return limits
 
 
 def executable(name):
@@ -224,7 +234,7 @@ def read(name, source=None):
             if name == CODEX:
                 return codex(proc)
             proc.stdin.close()
-            return antigravity(bounded(proc.stdout, 1048576))
+            return antigravity(read_json_object(proc.stdout, MAX_CLI_BYTES))
         finally:
             timer.cancel()
             if proc.poll() is None:

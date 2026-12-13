@@ -11,11 +11,13 @@ See how much AI quota you have left before starting your next task. Usage Limits
 
 ## Screenshots
 
+### macOS
+
 <p align="center">
   <img src="docs/sample-desktop.png" width="860" alt="macOS desktop screenshot showing Usage Limits in the menu bar and the compact overview with sample quota values">
 </p>
 
-The desktop screenshot uses sample quota readings.
+The screenshots use sample quota readings.
 
 <details>
 <summary>Menu bar and overview close-ups</summary>
@@ -39,10 +41,27 @@ The desktop screenshot uses sample quota readings.
 
 </details>
 
+### Windows 11
+
+Click a provider logo near the clock to see remaining quotas and reset times. The gear opens provider settings.
+
+<p align="center">
+  <img src="docs/windows-flyout.png" width="360" alt="Windows 11 flyout with Codex selected, showing 54% weekly and 81% five-hour allowance remaining">
+</p>
+
+<details>
+<summary>Windows provider settings</summary>
+
+<p align="center">
+  <img src="docs/windows-providers.png" width="430" alt="Windows settings for enabling providers, choosing quota windows and reordering tiles">
+</p>
+
+</details>
+
 ## Choose what you see
 
 - **Weekly or 5 hours** — choose independently for each icon in **Providers**. The overview keeps both windows and reset countdowns visible.
-- **Percentage** — choose **Off**, **Always** or **At or below**. The default for new installs is 20%. At that setting, 20% appears and 21% stays hidden. Pick any threshold from 0 to 100. Existing macOS preferences for Off and Always are preserved.
+- **Percentage (macOS and Linux)** — choose **Off**, **Always** or **At or below**. The default for new installs is 20%. At that setting, 20% appears and 21% stays hidden. Pick any threshold from 0 to 100. Existing macOS preferences for Off and Always are preserved.
 - **AGY + Claude** — the Antigravity icon shows Gemini. The small plus identifies the separate Claude allowance reported by Antigravity. Both use one request. Claude Code has its own source.
 - **Automatic updates** — enabled sources refresh every minute, with a 30-second check for Claude’s local snapshot. Opening the menu requests readings at least 15 seconds old. Use **Refresh** for an immediate check. A provider can report older data.
 - **Saved settings** — use the arrows to reorder providers. A green check confirms changes. Gray indicates zero or unavailable usage. A dash means no valid reading for the selected window.
@@ -87,7 +106,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\pythonw.exe desktop\usage_limits.py
 ```
 
-Use `python.exe` instead of `pythonw.exe` to see startup errors. Check the tray overflow area for hidden icons. The client looks for native `codex.exe` and `agy.exe` on PATH. A shell alias or a standalone npm `.cmd` shim will not work.
+Use `python.exe` instead of `pythonw.exe` to see startup errors. To keep provider logos visible beside the clock, open **^** and drag the provider icons onto the taskbar. Windows controls which icons stay visible. The client looks for native `codex.exe` and `agy.exe` on PATH. A shell alias or a standalone npm `.cmd` shim will not work.
 
 ### Linux · Ubuntu 24.04 x86-64
 
@@ -102,7 +121,7 @@ python3 -m venv .venv
 .venv/bin/python desktop/usage_limits.py
 ```
 
-On Windows and Linux, click a tray icon to open the overview or right-click for actions. The desktop controls tray order and may place percentage badges separately from logos. The arrows control overview order. Closing the window keeps the app running when a tray is available. Use **Quit Usage Limits** to exit. If no tray is detected, keep the overview window open.
+On Windows, the tray shows one full-size logo per enabled provider. Click a tray icon to open the Usage Limits flyout above the clock. Each tile shows the remaining percentage for the configured window. Select a tile for reset times, or use the gear for provider settings. On Linux, click a tray icon for the overview. Right-click on either platform for actions. Linux may place percentage badges separately from logos. The arrows control the order in the flyout or overview. Closing the window keeps the app running when a tray is available. Use **Quit Usage Limits** to exit. If no tray is detected, keep the overview window open.
 
 ## Connect a provider
 

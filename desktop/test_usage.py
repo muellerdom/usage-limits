@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import providers as p
-from usage_limits import QApplication, Window, icon, show_percent
+from usage_limits import QApplication, Window, icon, show_percent, QSystemTrayIcon
+from PySide6.QtWidgets import QLabel, QProgressBar
 
 
 class Checks(unittest.TestCase):
@@ -32,7 +33,7 @@ class Checks(unittest.TestCase):
             p.capture(io.BytesIO(b'{"private":"discard","rate_limits":{"five_hour":{"used_percentage":87}}}'), path)
             self.assertNotIn("private", path.read_text())
             self.assertEqual(p.feed(str(path))[0].value(), 13)
-            for data in ['{"weekly":true}', '{"weekly":101}', '{}', ' ' * 65537]:
+            for data in ['{"weekly":true}', '{"weekly":101}', '{}', '[]', ' ' * 65537]:
                 path.write_text(data)
                 with self.assertRaises(ValueError):
                     p.feed(str(path))
@@ -62,6 +63,62 @@ class Checks(unittest.TestCase):
         self.assertEqual(p.codex(rpc)[p.CODEX][0].left, 13)
         self.assertIn(b"account/rateLimits/read", rpc.stdin.getvalue())
 
+    def test_windows_flyout(self):
+        with tempfile.TemporaryDirectory() as d:
+            p.store(Path(d) / "settings.json", {"mode": "Always", "threshold": 100})
+            with patch("usage_limits.sys.platform", "win32"), patch.object(
+                    QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), patch.object(
+                    Window, "refresh"), patch.object(Window, "tray"):
+                w = Window(Path(d) / "settings.json")
+            w.timer.stop()
+            self.assertIsNone(w.mode)
+            self.assertFalse(w.tabs.isTabVisible(0))
+            self.assertNotIn("Overview", [action.text() for action in w.menu.actions()])
+            with patch.object(w, "tray") as tray:
+                w.paint_readings()
+                self.assertEqual(tray.call_count, len(w.enabled))
+                tray.reset_mock()
+                w.limits[p.CODEX] = [p.Limit("weekly", 54)]
+                w.paint_readings()
+                calls = {call.args[0]: call.args[1] for call in tray.call_args_list}
+                self.assertEqual(set(calls), {(name, False) for name in w.enabled})
+                self.assertEqual(calls[p.CODEX, False].pixmap(64).toImage(),
+                                 icon(p.CODEX, 54).pixmap(64).toImage())
+            w.has_tray = False
+            w.limits[p.CODEX] = [p.Limit("weekly", 54), p.Limit("fiveHour", 81)]
+            w.windows[p.CODEX] = "fiveHour"
+            panel = w.flyout
+            with patch.object(w, "refresh"):
+                w.activate(QSystemTrayIcon.Trigger, (p.CODEX, False))
+                self.app.processEvents()
+                self.assertTrue(panel.isVisible())
+                self.assertFalse(w.isVisible())
+                self.assertTrue(panel.area.contains(panel.geometry()))
+                self.assertEqual(panel.tiles[p.CODEX].text(), "81%")
+                size = panel.size()
+                for name in [p.AGY, p.CODEX, p.CLAUDE, p.CODEX, p.CODEX]:
+                    panel.tiles[name].click()
+                    self.app.processEvents()
+                    self.assertEqual(panel.size(), size)
+                    self.assertEqual(panel.scroll.verticalScrollBar().maximum(), 0)
+                    self.assertIs(panel.details.currentWidget(), panel.pages[name])
+                self.assertEqual(len(panel.pages[p.CODEX].findChildren(QProgressBar)), 2)
+                panel.tiles[p.AGY].click()
+                self.assertEqual(panel.selected, p.AGY)
+                self.assertEqual(panel.details.currentWidget().layout().count(), 1)
+                w.receive(p.AGY, None, {p.AGY: [p.Limit("weekly", 0)]})
+                self.assertEqual(panel.tiles[p.AGY].text(), "0%")
+                self.assertEqual(panel.details.currentWidget().layout().count(), 2)
+                panel.settings()
+                self.assertFalse(panel.isVisible())
+                self.assertEqual(w.tabs.currentIndex(), 1)
+                w.enabled.clear()
+                w.activate(QSystemTrayIcon.Trigger, None)
+                self.assertFalse(panel.tiles)
+                panel.reject()
+                w.close()
+
+    @patch("usage_limits.sys.platform", "linux")
     def test_desktop(self):
         with tempfile.TemporaryDirectory() as d:
             config = Path(d) / "settings.json"
@@ -72,9 +129,12 @@ class Checks(unittest.TestCase):
             w.refresh()
             self.assertTrue(w.pool.waitForDone(3000))
             self.app.processEvents()
-            self.assertEqual(w.tree.topLevelItem(0).text(1), "72%")
+            labels = [label.text() for label in w.overview_scroll.widget().findChildren(QLabel)]
+            self.assertIn("72% left", labels)
+            self.assertIn("41% left", labels)
+            self.assertEqual(len(w.overview_scroll.widget().findChildren(QProgressBar)), 2)
             w.select("Sample", 1)
-            self.assertEqual(w.tree.topLevelItem(0).text(1), "41%")
+            self.assertEqual(w.windows["Sample"], "fiveHour")
             w.tabs.setCurrentIndex(1)
             w.threshold.setValue(42)
             self.assertIn("Saved", w.notice.text())

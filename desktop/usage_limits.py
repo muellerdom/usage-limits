@@ -13,13 +13,13 @@ if __name__ == "__main__" and "--claude-status" in sys.argv:
     sys.exit(0)
 
 from PySide6.QtCore import Qt, QTimer, QThreadPool, Signal, QRunnable
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont
+from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont, QCursor
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
-    QSpinBox, QSystemTrayIcon, QTabWidget, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget, QHeaderView, QScrollArea,
+    QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
+    QSpinBox, QSystemTrayIcon, QTabWidget, QProgressBar,
+    QVBoxLayout, QWidget, QScrollArea, QStackedLayout,
 )
 
 RESOURCES = Path(__file__).resolve().parents[1] / "Resources"
@@ -64,6 +64,176 @@ def icon(name, value, text=None):
     return QIcon(pix)
 
 
+class TrayFlyout(QDialog):
+    """Windows Quick Settings-style panel, independent of the settings window."""
+
+    def __init__(self, owner):
+        super().__init__(owner, Qt.Popup | Qt.FramelessWindowHint)
+        self.owner = owner
+        self.setWindowTitle("Usage Limits")
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        surface = QFrame()
+        surface.setObjectName("surface")
+        outer.addWidget(surface)
+        layout = QVBoxLayout(surface)
+        layout.setContentsMargins(1, 1, 1, 1)
+        layout.setSpacing(0)
+        self.scroll = QScrollArea()
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        layout.addWidget(self.scroll)
+        footer = QFrame()
+        footer.setObjectName("footer")
+        actions = QHBoxLayout(footer)
+        actions.setContentsMargins(20, 6, 12, 6)
+        actions.addWidget(QLabel("Usage Limits"))
+        actions.addStretch()
+        for glyph, label, action in [
+            ("\ue72c", "Refresh usage", lambda: owner.refresh(force=True)),
+            ("\ue713", "Provider settings", self.settings),
+        ]:
+            button = owner.button(actions, glyph, action)
+            button.setAccessibleName(label)
+            button.setToolTip(label)
+            button.setFixedSize(34, 34)
+            button.setAutoDefault(False)
+        layout.addWidget(footer)
+        self.footer = footer
+
+    def settings(self):
+        self.hide()
+        self.owner.open_tab(1)
+
+    def show_for(self, name):
+        self.selected = name
+        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        self.area = screen.availableGeometry().adjusted(12, 12, -12, -12)
+        dark = self.palette().window().color().lightness() < 128
+        bg, footer, tile, edge, track, muted = (
+            ("#2c2c2c", "#252525", "#383838", "#494949", "#707070", "#d0d0d0") if dark else
+            ("#f3f3f3", "#ebebeb", "#fdfdfd", "#dedede", "#cdcdcd", "#595959")
+        )
+        self.setStyleSheet(f"""
+            QFrame#surface {{ background: {bg}; border: 1px solid {edge}; border-radius: 12px; }}
+            QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
+            QFrame#footer {{ background: {footer}; border-top: 1px solid {edge};
+                border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }}
+            QPushButton {{ border: 1px solid {edge}; border-radius: 5px; background: {tile};
+                font: 600 16px "Segoe UI"; }}
+            QFrame#footer QPushButton {{ background: transparent; border: 0;
+                font: 16px "Segoe Fluent Icons"; }}
+            QPushButton:hover, QFrame#footer QPushButton:hover {{ background: {edge}; }}
+            QPushButton:checked {{ background: palette(highlight); color: palette(highlighted-text);
+                border-color: palette(highlight); }}
+            QPushButton:focus {{ border: 2px solid palette(window-text); }}
+            QLabel#secondary {{ color: {muted}; font-size: 12px; }}
+            QProgressBar {{ border: none; background: {track}; border-radius: 2px; }}
+            QProgressBar::chunk {{ background: palette(highlight); border-radius: 2px; }}
+        """)
+        self.tiles = {}
+        body = QWidget()
+        content = QVBoxLayout(body)
+        content.setContentsMargins(18, 20, 18, 18)
+        content.setSpacing(16)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        content.addLayout(grid)
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        for provider in self.owner.order:
+            if provider not in self.owner.enabled:
+                continue
+            row, col = divmod(len(self.tiles), 3)
+            button = QPushButton()
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.setFixedHeight(46)
+            button.clicked.connect(lambda _, n=provider: self.select(n))
+            caption = QLabel()
+            caption.setAlignment(Qt.AlignCenter)
+            caption.setTextFormat(Qt.PlainText)
+            caption.setText(caption.fontMetrics().elidedText(provider, Qt.ElideRight, 92))
+            caption.setToolTip(provider)
+            grid.addWidget(button, 2 * row, col)
+            grid.addWidget(caption, 2 * row + 1, col)
+            self.tiles[provider] = button
+        # All pages contribute to the size hint, even when not selected.
+        self.details = QStackedLayout()
+        content.addLayout(self.details)
+        content.addStretch()
+        self.scroll.setWidget(body)
+        self.update_values()
+        self.show()
+        self.raise_()
+
+    def select(self, name):
+        self.selected = name
+        for provider, button in self.tiles.items():
+            button.setChecked(provider == name)
+        self.details.setCurrentWidget(self.pages[name])
+
+    def update_values(self):
+        w = self.owner
+        for name, button in self.tiles.items():
+            window, value = w.tray_value(name)
+            button.setText(p.percentage(value))
+            tip = f"{name} · {p.WINDOWS[window]} · {button.text()} remaining"
+            button.setToolTip(tip)
+            button.setAccessibleName(tip)
+        while self.details.count():
+            self.details.takeAt(0).widget().deleteLater()
+        self.pages = {name: self.detail_page(name) for name in self.tiles or [None]}
+        for page in self.pages.values():
+            self.details.addWidget(page)
+        self.select(self.selected)
+        body = self.scroll.widget()
+        body.layout().activate()
+        height = body.sizeHint().height() + self.footer.sizeHint().height() + 8
+        self.setFixedSize(min(360, self.area.width()), min(height, 480, self.area.height()))
+        self.move(self.area.right() - self.width() + 1, self.area.bottom() - self.height() + 1)
+
+    def detail_page(self, name):
+        w = self.owner
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.setAlignment(Qt.AlignTop)
+        limits = w.limits.get(name, [])
+        if not limits:
+            message = "Refreshing…" if w.source_name(name) in w.busy else "Usage unavailable"
+            layout.addWidget(QLabel(message if name else "Enable a provider in settings"))
+        for limit in limits:
+            line = QWidget()
+            row = QHBoxLayout(line)
+            row.setContentsMargins(0, 3, 0, 0)
+            title = (limit.pool + " " + p.WINDOWS[limit.window]).strip()
+            label = QLabel()
+            label.setTextFormat(Qt.PlainText)
+            label.setText(label.fontMetrics().elidedText(title, Qt.ElideRight, 125))
+            label.setToolTip(title)
+            row.addWidget(label, 1)
+            reset = QLabel(limit.countdown())
+            reset.setObjectName("secondary")
+            row.addWidget(reset)
+            row.addSpacing(8)
+            value = limit.value()
+            row.addWidget(QLabel(p.percentage(value)))
+            layout.addWidget(line)
+            bar = QProgressBar()
+            bar.setAccessibleName(title + " remaining")
+            bar.setRange(0, 1000)
+            bar.setValue(round((value or 0) * 10))
+            bar.setTextVisible(False)
+            bar.setFixedHeight(4)
+            layout.addWidget(bar)
+        return page
+
+
 class Fetch(QRunnable):
     def __init__(self, name, source, done):
         super().__init__()
@@ -73,7 +243,6 @@ class Fetch(QRunnable):
         try:
             result = p.read(self.name, self.source)
         except Exception:
-            # Never include CLI output, local paths or feed contents in messages.
             result = {}
         self.done.emit(self.name, self.source, result)
 
@@ -86,7 +255,7 @@ class Window(QWidget):
         self.config = config
         try:
             with config.open("rb") as f:
-                saved = p.bounded(f, 1048576)
+                saved = p.read_json_object(f, p.MAX_CLI_BYTES)
         except (OSError, ValueError):
             saved = {}
         self.sources = saved.get("feeds", {})
@@ -94,50 +263,84 @@ class Window(QWidget):
         self.order = list(dict.fromkeys(n for n in saved.get("order", []) + names if n in names))
         self.enabled = set(saved.get("enabled", [p.AGY, p.CODEX, p.CLAUDE]))
         self.windows = saved.get("windows", {})
-        self.limits, self.last, self.updated, self.trays = {}, {}, {}, {}
+        self.limits = {}
+        self.last = {}
+        self.updated = {}
+        self.trays = {}
         self.busy = set()
         self.has_tray = start and QSystemTrayIcon.isSystemTrayAvailable()
+        self.flyout = TrayFlyout(self) if self.has_tray and sys.platform == "win32" else None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(4)
         self.fetched.connect(self.receive)
         self.setWindowTitle("Usage Limits")
-        self.resize(625, 410)
+        self.resize(410, 560)
+        self.setMinimumSize(340, 320)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 12)
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Provider / limit", "Remaining", "Reset", "Checked"])
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.tree.setColumnWidth(2, 145)
-        self.tabs.addTab(self.tree, "Overview")
+        overview = QWidget()
+        overview_layout = QVBoxLayout(overview)
+        overview_layout.setContentsMargins(4, 14, 4, 4)
+        heading = QHBoxLayout()
+        title = QLabel("Usage overview")
+        title.setStyleSheet("font-size: 19px; font-weight: 700;")
+        heading.addWidget(title)
+        heading.addStretch()
+        self.button(heading, "Refresh", lambda: self.refresh(force=True))
+        overview_layout.addLayout(heading)
+        subtitle = QLabel("Remaining allowance")
+        subtitle.setStyleSheet("color: palette(placeholder-text);")
+        overview_layout.addWidget(subtitle)
+        self.overview_scroll = QScrollArea()
+        self.overview_scroll.setWidgetResizable(True)
+        self.overview_scroll.setFrameShape(QScrollArea.NoFrame)
+        overview_layout.addWidget(self.overview_scroll)
+        self.tabs.addTab(overview, "Overview")
+        settings = QWidget()
+        settings_layout = QVBoxLayout(settings)
+        settings_layout.setContentsMargins(4, 14, 4, 4)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.tabs.addTab(self.scroll, "Providers")
+        self.scroll.setFrameShape(QScrollArea.NoFrame)
+        settings_layout.addWidget(self.scroll)
+        self.tabs.addTab(settings, "Providers")
+        if self.flyout:
+            self.setWindowTitle("Usage Limits · Providers")
+            self.tabs.setCurrentWidget(settings)
+            self.tabs.setTabVisible(0, False)
+            self.tabs.tabBar().hide()
         actions = QHBoxLayout()
-        layout.addLayout(actions)
+        settings_layout.addLayout(actions)
         self.button(actions, "Add Provider…", self.add)
-        self.button(actions, "Refresh", lambda: self.refresh(force=True))
         actions.addStretch()
-        actions.addWidget(QLabel("Percentage"))
-        self.mode = QComboBox()
-        self.mode.addItems(MODES)
-        self.mode.setCurrentText(saved.get("mode", "At or below"))
-        self.threshold = QSpinBox()
-        self.threshold.setRange(0, 100)
-        self.threshold.setSuffix("%")
-        self.threshold.setValue(saved.get("threshold", 20))
-        self.mode.currentTextChanged.connect(self.save)
-        self.threshold.valueChanged.connect(self.save)
-        actions.addWidget(self.mode)
-        actions.addWidget(self.threshold)
+        self.mode = None
+        if sys.platform != "win32":
+            percentage = QHBoxLayout()
+            settings_layout.addLayout(percentage)
+            percentage.addWidget(QLabel("Tray percentage"))
+            percentage.addStretch()
+            self.mode = QComboBox()
+            self.mode.addItems(MODES)
+            self.mode.setCurrentText(saved.get("mode", "At or below"))
+            self.threshold = QSpinBox()
+            self.threshold.setRange(0, 100)
+            self.threshold.setSuffix("%")
+            self.threshold.setValue(saved.get("threshold", 20))
+            self.mode.currentTextChanged.connect(self.save)
+            self.threshold.valueChanged.connect(self.save)
+            percentage.addWidget(self.mode)
+            percentage.addWidget(self.threshold)
         self.notice = QLabel()
         self.notice.setAlignment(Qt.AlignRight)
-        layout.addWidget(self.notice)
+        settings_layout.addWidget(self.notice)
         self.reset = QTimer(self, singleShot=True)
         self.reset.timeout.connect(self.hint)
         self.hint()
         self.menu = QMenu(self)
-        self.menu.addAction("Overview", lambda: self.open_tab(0))
+        if not self.flyout:
+            self.menu.addAction("Overview", lambda: self.open_tab(0))
         self.menu.addAction("Providers…", lambda: self.open_tab(1))
         self.menu.addAction("Refresh Usage", lambda: self.refresh(force=True))
         self.menu.addSeparator()
@@ -157,10 +360,12 @@ class Window(QWidget):
 
     def save(self):
         self.reset.stop()
+        settings = dict(feeds=self.sources, order=self.order, enabled=sorted(self.enabled),
+                        windows=self.windows)
+        if self.mode is not None:
+            settings.update(mode=self.mode.currentText(), threshold=self.threshold.value())
         try:
-            p.store(self.config, dict(feeds=self.sources, order=self.order, enabled=sorted(self.enabled),
-                                      windows=self.windows, mode=self.mode.currentText(),
-                                      threshold=self.threshold.value()))
+            p.store(self.config, settings)
         except OSError:
             self.notice.setStyleSheet("color: #cf4949")
             self.notice.setText("Could not save settings")
@@ -176,6 +381,7 @@ class Window(QWidget):
         button.setEnabled(enabled)
         button.clicked.connect(lambda: callback())
         layout.addWidget(button)
+        return button
 
     def rows(self):
         panel = QWidget()
@@ -195,8 +401,8 @@ class Window(QWidget):
             window.setCurrentIndex(int(self.windows.get(name) == "fiveHour"))
             window.currentIndexChanged.connect(lambda index, n=name: self.select(n, index))
             line.addWidget(window)
-            self.button(line, "↑", lambda idx=i: self.move(idx, -1), i > 0)
-            self.button(line, "↓", lambda idx=i: self.move(idx, 1), i + 1 < len(self.order))
+            self.button(line, "↑", lambda idx=i: self.move(idx, -1), i > 0).setFixedWidth(30)
+            self.button(line, "↓", lambda idx=i: self.move(idx, 1), i + 1 < len(self.order)).setFixedWidth(30)
         layout.addStretch()
         self.scroll.setWidget(panel)
 
@@ -239,7 +445,12 @@ class Window(QWidget):
         form.addRow("Usage JSON", source)
         form.addRow(QLabel('Remaining percentages, e.g. {"weekly": 72, "fiveHour": 41}'))
         browse = QPushButton("Browse…")
-        browse.clicked.connect(lambda: source.setText(QFileDialog.getOpenFileName(dialog, "Usage JSON", "", "*.json")[0]))
+        def choose_file():
+            path, _ = QFileDialog.getOpenFileName(dialog, "Usage JSON", "", "*.json")
+            if path:
+                source.setText(path)
+
+        browse.clicked.connect(choose_file)
         form.addRow(browse)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept)
@@ -267,9 +478,9 @@ class Window(QWidget):
     def refresh(self, force=False, opening=False):
         now = time.time()
         for name in {self.source_name(n) for n in self.enabled}:
-            interval = 15 if opening else 30 if name == p.CLAUDE else 60
+            interval = 30 if name == p.CLAUDE else 60
             age = now - self.last.get(name, 0)
-            if name in self.busy or (not force and 0 <= age < interval - 0.5):
+            if name in self.busy or (not force and 0 <= age < (15 if opening else interval) - 0.5):
                 continue
             self.busy.add(name)
             self.last[name] = now
@@ -290,55 +501,119 @@ class Window(QWidget):
         if key not in self.trays:
             tray = QSystemTrayIcon(self)
             tray.setContextMenu(self.menu)
-            tray.activated.connect(self.activate)
+            tray.activated.connect(lambda reason: self.activate(reason, key))
             self.trays[key] = tray
         tray = self.trays[key]
         tray.setIcon(image)
         tray.setToolTip(tip)
         tray.show()
 
-    def activate(self, reason):
-        if reason == QSystemTrayIcon.Trigger:
+    def activate(self, reason, key):
+        if reason != QSystemTrayIcon.Trigger:
+            return
+        if self.flyout is None:
             self.open_tab(0)
+        else:
+            self.refresh(opening=True)
+            self.flyout.show_for(key[0] if key else None)
+
+    def tray_value(self, name):
+        window = self.windows.get(name, "weekly")
+        value = min((v for limit in self.limits.get(name, []) if limit.window == window
+                     and (v := limit.value()) is not None), default=None)
+        return window, value
 
     def paint_readings(self):
-        self.threshold.setVisible(self.mode.currentText() == "At or below")
-        self.tree.clear()
+        if self.mode is not None:
+            self.threshold.setVisible(self.mode.currentText() == "At or below")
+        if not self.flyout:
+            self.paint_overview()
         wanted = set()
         for name in self.order:
-            if name not in self.enabled:
+            if not self.has_tray or name not in self.enabled:
                 continue
-            limits = self.limits.get(name, [])
-            window = self.windows.get(name, "weekly")
-            value = min((v for limit in limits if limit.window == window
-                         and (v := limit.value()) is not None), default=None)
+            window, value = self.tray_value(name)
             label = p.percentage(value)
             image = icon(name, value)
-            checked = "Refreshing…" if self.source_name(name) in self.busy else self.updated.get(name, "")
-            row = QTreeWidgetItem(self.tree, [name, label, p.WINDOWS[window], checked])
-            row.setIcon(0, image)
-            for limit in limits:
-                title = (limit.pool + " " + p.WINDOWS[limit.window]).strip()
-                QTreeWidgetItem(row, [title, p.percentage(limit.value()), limit.countdown()])
-            if not limits and checked != "Refreshing…":
-                QTreeWidgetItem(row, ["Unavailable"])
-            row.setExpanded(True)
-            if self.has_tray:
-                tip = f"{name} · {p.WINDOWS[window]} · {label}"
-                self.tray((name, False), image, tip)
-                wanted.add((name, False))
-                if show_percent(self.mode.currentText(), value, self.threshold.value()):
-                    self.tray((name, True), icon(name, value, label), tip)
-                    wanted.add((name, True))
-        if not self.enabled:
-            QTreeWidgetItem(self.tree, ["Enable a provider in Providers"])
-            if self.has_tray:
-                self.tray(None, icon("Usage", None), "Usage Limits")
-                wanted.add(None)
+            tip = f"{name} · {p.WINDOWS[window]} · {label}"
+            self.tray((name, False), image, tip)
+            wanted.add((name, False))
+            if self.mode is not None and show_percent(self.mode.currentText(), value, self.threshold.value()):
+                self.tray((name, True), icon(name, value, label), tip)
+                wanted.add((name, True))
+        if not self.enabled and self.has_tray:
+            self.tray(None, icon("Usage", None), "Usage Limits")
+            wanted.add(None)
+        if self.flyout and self.flyout.isVisible():
+            self.flyout.update_values()
         for key in self.trays.keys() - wanted:
             tray = self.trays.pop(key)
             tray.hide()
             tray.deleteLater()
+
+    def paint_overview(self):
+        panel = QWidget()
+        cards = QVBoxLayout(panel)
+        cards.setContentsMargins(0, 8, 0, 0)
+        cards.setSpacing(10)
+        for name in self.order:
+            if name not in self.enabled:
+                continue
+            limits = self.limits.get(name, [])
+            _, value = self.tray_value(name)
+            image = icon(name, value)
+            checked = "Refreshing…" if self.source_name(name) in self.busy else self.updated.get(name, "")
+            card = QFrame()
+            card.setObjectName("providerCard")
+            card.setStyleSheet("QFrame#providerCard { background: palette(base); border: 1px solid palette(midlight); border-radius: 10px; }")
+            content = QVBoxLayout(card)
+            content.setContentsMargins(14, 10, 14, 10)
+            content.setSpacing(5)
+            header = QHBoxLayout()
+            logo = QLabel()
+            logo.setPixmap(image.pixmap(24, 24))
+            header.addWidget(logo)
+            provider = QLabel(name)
+            provider.setStyleSheet("font-size: 15px; font-weight: 700;")
+            header.addWidget(provider, 1)
+            updated = QLabel(checked)
+            updated.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+            header.addWidget(updated)
+            content.addLayout(header)
+            for limit in limits:
+                reading = limit.value()
+                line = QHBoxLayout()
+                title = QLabel((limit.pool + " " + p.WINDOWS[limit.window]).strip())
+                title.setStyleSheet("font-weight: 600;")
+                line.addWidget(title)
+                line.addStretch()
+                countdown = limit.countdown()
+                if countdown:
+                    reset = QLabel(countdown)
+                    reset.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+                    line.addWidget(reset)
+                remaining = QLabel(p.percentage(reading) + " left")
+                remaining.setStyleSheet("font-weight: 700;")
+                line.addWidget(remaining)
+                content.addLayout(line)
+                bar = QProgressBar()
+                bar.setAccessibleName(title.text() + " remaining")
+                bar.setRange(0, 1000)
+                bar.setValue(round(reading * 10) if reading is not None else 0)
+                bar.setTextVisible(False)
+                bar.setFixedHeight(6)
+                color = QColor("#91939c") if reading is None else QColor.fromHsv(round(reading * 1.25), 185, 225)
+                bar.setStyleSheet(f"QProgressBar {{ border: 0; border-radius: 3px; background: palette(midlight); }} QProgressBar::chunk {{ border-radius: 3px; background: {color.name()}; }}")
+                content.addWidget(bar)
+            if not limits:
+                message = QLabel("Refreshing…" if checked == "Refreshing…" else "Usage unavailable")
+                message.setStyleSheet("color: palette(placeholder-text);")
+                content.addWidget(message)
+            cards.addWidget(card)
+        if not self.enabled:
+            cards.addWidget(QLabel("Enable a provider in Providers"))
+        cards.addStretch()
+        self.overview_scroll.setWidget(panel)
 
     def open_tab(self, index):
         self.tabs.setCurrentIndex(index)
@@ -360,5 +635,8 @@ if __name__ == "__main__":
     app.setApplicationName("Usage Limits")
     window = Window()
     app.setQuitOnLastWindowClosed(not window.has_tray)
-    window.show()
+    if window.flyout and window.has_tray:
+        window.flyout.show_for(next((n for n in window.order if n in window.enabled), None))
+    else:
+        window.show()
     sys.exit(app.exec())
