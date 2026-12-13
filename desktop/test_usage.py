@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import providers as p
-from usage_limits import QApplication, Window, icon, show_percent, QSystemTrayIcon
+from usage_limits import QApplication, Window, icon, install_desktop_entry, show_percent, QSystemTrayIcon
 from PySide6.QtWidgets import QLabel, QProgressBar
 
 
@@ -119,12 +119,54 @@ class Checks(unittest.TestCase):
                 w.close()
 
     @patch("usage_limits.sys.platform", "linux")
+    def test_linux_panel(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(
+                QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), patch.object(
+                Window, "refresh"), patch.object(Window, "tray") as tray:
+            w = Window(Path(d) / "settings.json")
+            w.timer.stop()
+            self.assertFalse(w.tabs.isTabVisible(0))
+            self.assertEqual(w.tabs.currentIndex(), 1)
+            tray.reset_mock()
+            w.enabled = {p.CODEX}
+            w.limits[p.CODEX] = [p.Limit("weekly", 54, time.time() + 3600),
+                                 p.Limit("fiveHour", 81)]
+            w.paint_readings()
+            tray.assert_called_once()
+            self.assertEqual(tray.call_args.args[0], (p.CODEX, False))
+            header, weekly, short = w.panel_rows
+            self.assertEqual(header.text(), p.CODEX)
+            self.assertFalse(header.icon().isNull())
+            self.assertFalse(weekly.icon().isNull())
+            self.assertIn("54% left  ·  Resets in", weekly.text())
+            self.assertIn("5 hours  ·  81% left", short.text())
+            with patch.object(w.menu, "popup") as popup:
+                w.activate(QSystemTrayIcon.Trigger, (p.CODEX, False))
+                popup.assert_called_once()
+            w.limits.clear()
+            w.paint_readings()
+            self.assertEqual(weekly.text(), "Usage unavailable")
+            self.assertTrue(weekly.icon().isNull())
+            self.assertNotIn(short, w.menu.actions())
+            w.enabled.clear()
+            w.paint_readings()
+            self.assertEqual(header.text(), "No providers enabled")
+            self.assertTrue(header.icon().isNull())
+            desktop_file = install_desktop_entry(Path(d), "/usr/bin/python3")
+            content = desktop_file.read_text(encoding="utf-8")
+            self.assertIn("Name=Usage Limits", content)
+            self.assertIn("usage-limits.svg", content)
+            self.assertIn("Keywords=", content)
+            w.close()
+
+    @patch("usage_limits.sys.platform", "linux")
     def test_desktop(self):
         with tempfile.TemporaryDirectory() as d:
             config = Path(d) / "settings.json"
             source = Path(__file__).resolve().parents[1] / "Resources/example.json"
             p.store(config, {"enabled": ["Sample"], "feeds": {"Sample": str(source)}})
             w = Window(config, start=False)
+            self.assertFalse(w.windowIcon().pixmap(32).isNull())
             w.show()
             w.refresh()
             self.assertTrue(w.pool.waitForDone(3000))

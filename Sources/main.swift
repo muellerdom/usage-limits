@@ -54,19 +54,17 @@ func logo(_ service: Service, _ percent: Double?) -> NSImage {
 }
 
 struct MenuReading {
-    let service: Service
+    let item: ProviderItem
     let percent: Double?
-    var group: QuotaGroup = .main
-
-    var item: ProviderItem { group == .agyClaude ? .agyClaude : .service(service) }
 
     var title: String {
-        if group == .agyClaude { return "AGY + Claude" }
-        return service == .antigravity ? "Antigravity (Gemini)" : service.rawValue
+        item == .service(.antigravity) ? "Antigravity (Gemini)" : item.name
     }
 
     var image: NSImage {
-        guard group == .agyClaude else { return logo(service, percent) }
+        if case .service(let service) = item {
+            return logo(service, percent)
+        }
         let agy = logo(.antigravity, percent)
         let size = NSSize(width: agy.size.width + 3, height: agy.size.height)
         return NSImage(size: size, flipped: false) { rect in
@@ -106,7 +104,6 @@ func menuIcon(_ reading: MenuReading, _ mode: PercentageMode, threshold: Int) ->
 final class Monitor: ObservableObject {
     @Published var data = [Service: Snapshot]()
     @Published var busy = Set<Service>()
-    @Published var failed = Set<Service>()
     @Published var now = Date()
     @Published private(set) var feeds: [String: String]
     @Published private(set) var windows: [String: Int]
@@ -160,9 +157,11 @@ final class Monitor: ObservableObject {
         let date = Date()
         refresh(enabled.filter { service in
             let age = date.timeIntervalSince(lastCheck[service] ?? .distantPast)
-            return age < 0 || age >= (opening ? 15 : service == .claude ? 30 : 60) - 0.5
+            let interval: TimeInterval = service == .claude ? 30 : 60
+            return age < 0 || age >= (opening ? 15 : interval) - 0.5
         })
     }
+
     @Published private(set) var enabled: [Service]
 
     @Published var showAgyClaude: Bool {
@@ -192,7 +191,8 @@ final class Monitor: ObservableObject {
         visibleItems.compactMap { item in
             switch item {
             case .service(let service):
-                return enabled.contains(service) ? MenuReading(service: service, percent: value(service)) : nil
+                guard enabled.contains(service) else { return nil }
+                return MenuReading(item: item, percent: value(service))
             case .agyClaude:
                 return showAgyClaude ? agyClaudeReading : nil
             }
@@ -200,8 +200,8 @@ final class Monitor: ObservableObject {
     }
 
     var agyClaudeReading: MenuReading {
-        MenuReading(service: .antigravity, percent: data[.antigravity]?.remaining(window(.agyClaude), at: now, group: .agyClaude),
-                    group: .agyClaude)
+        let percent = data[.antigravity]?.remaining(window(.agyClaude), at: now, group: .agyClaude)
+        return MenuReading(item: .agyClaude, percent: percent)
     }
 
     @Published var threshold: Int {
@@ -234,10 +234,13 @@ final class Monitor: ObservableObject {
 
     func setEnabled(_ service: Service, _ on: Bool) {
         guard enabled.contains(service) != on else { return }
-        if on { enabled.append(service) } else { enabled.removeAll { $0 == service } }
+        if on {
+            enabled.append(service)
+        } else {
+            enabled.removeAll { $0 == service }
+        }
         save(enabled.map(\.rawValue), forKey: "enabledProviders")
         data[service] = nil
-        failed.remove(service)
         updateIcons()
         if on { refresh([service]) }
     }
@@ -263,7 +266,6 @@ final class Monitor: ObservableObject {
                         return
                     }
                     self.data[service] = snapshot
-                    if snapshot == nil { self.failed.insert(service) } else { self.failed.remove(service) }
                     self.now = Date()
                     self.updateIcons()
                 }

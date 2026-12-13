@@ -1,7 +1,9 @@
 import Foundation
 
 enum Providers {
-    static func boundedRead(_ input: FileHandle, limit: Int = 1_048_576) throws -> Data {
+    private static let maxOutputBytes = 1_048_576
+
+    static func boundedRead(_ input: FileHandle, limit: Int = maxOutputBytes) throws -> Data {
         var result = Data()
         while let chunk = try input.read(upToCount: min(16384, limit + 1 - result.count)), !chunk.isEmpty {
             result.append(chunk)
@@ -82,7 +84,7 @@ enum Providers {
         }
         try send(#"{"method":"initialize","id":1,"params":{"clientInfo":{"name":"usage_limits","version":"1.0"}}}"#)
         var pending = Data()
-        var budget = 1_048_576
+        var budget = maxOutputBytes
         while true {
             let bytes = reader.availableData
             budget -= bytes.count
@@ -139,10 +141,7 @@ struct UsageFeed: Decodable {
             }
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }
-            guard let data = try file.read(upToCount: maxBytes + 1), data.count <= maxBytes else {
-                throw QuotaError.unavailable
-            }
-            return try parse(data)
+            return try parse(Providers.boundedRead(file, limit: maxBytes))
         }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = 20

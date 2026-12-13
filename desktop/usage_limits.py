@@ -1,9 +1,16 @@
 """Tray and settings for Windows and Linux."""
+import base64
+import os
 from pathlib import Path
 import sys
+import tempfile
 import time
 
 import providers as p
+try:
+    from linux_panel import GnomePanel
+except ImportError:
+    GnomePanel = None
 
 if __name__ == "__main__" and "--claude-status" in sys.argv:
     try:
@@ -12,8 +19,40 @@ if __name__ == "__main__" and "--claude-status" in sys.argv:
         pass
     sys.exit(0)
 
-from PySide6.QtCore import Qt, QTimer, QThreadPool, Signal, QRunnable
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont, QCursor
+
+def install_desktop_entry(applications_dir=None, executable=None):
+    """Install a Linux .desktop launcher so Usage Limits appears in desktop search."""
+    if applications_dir is None:
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share"))
+        applications_dir = data_home / "applications"
+    applications_dir = Path(applications_dir)
+    applications_dir.mkdir(parents=True, exist_ok=True)
+    script = Path(__file__).resolve()
+    python_bin = Path(executable or sys.executable).resolve()
+    icon_path = (script.parents[1] / "Resources/usage-limits.svg").resolve()
+    entry = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Usage Limits\n"
+        "Comment=Check remaining AI usage quotas in the top bar\n"
+        f'Exec="{python_bin}" "{script}"\n'
+        f"Icon={icon_path}\n"
+        "Terminal=false\n"
+        "Categories=Utility;\n"
+        "Keywords=quota;usage;limits;codex;claude;antigravity;ai;\n"
+        "StartupWMClass=usage-limits\n"
+    )
+    target = applications_dir / "usage-limits.desktop"
+    target.write_text(entry, encoding="utf-8")
+    return target
+
+
+if __name__ == "__main__" and "--install-desktop" in sys.argv:
+    print(install_desktop_entry())
+    sys.exit(0)
+
+from PySide6.QtCore import Qt, QTimer, QThreadPool, Signal, QRunnable, QBuffer, QByteArray, QIODevice, QRectF
+from PySide6.QtGui import QAction, QIcon, QPixmap, QPainter, QColor, QFont, QFontMetrics, QPen, QCursor
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
@@ -31,37 +70,127 @@ def show_percent(mode, value, threshold):
     return mode == "Always" or (mode == "At or below" and value is not None and value <= threshold + 1e-9)
 
 
+def logo_pixmap(name, value, size=64):
+    pix = QPixmap(size, size)
+    pix.fill(Qt.transparent)
+    color = QColor("#91939c") if value is None else QColor.fromHsv(round(value * 1.25), 185, 225)
+    with QPainter(pix) as painter:
+        painter.setRenderHint(QPainter.Antialiasing)
+        if name in LOGOS:
+            QSvgRenderer(str(RESOURCES / (LOGOS[name] + ".svg"))).render(painter)
+        else:
+            painter.setFont(QFont("Sans Serif", round(size * 0.53), QFont.Bold))
+            painter.drawText(pix.rect(), Qt.AlignCenter, name[:1].upper())
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(pix.rect(), QColor("#91939c"))
+        painter.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+        painter.fillRect(0, 0, round((value or 0) * size / 100), size, color)
+        if name == p.COMBINED:
+            painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            scale = size / 64
+            painter.fillRect(round(46 * scale), round(9 * scale), round(18 * scale), max(2, round(5 * scale)), color)
+            painter.fillRect(round(53 * scale), round(2 * scale), max(2, round(5 * scale)), round(19 * scale), color)
+    return pix
+
+
 def icon(name, value, text=None):
+    if not text:
+        return QIcon(logo_pixmap(name, value, 64))
     pix = QPixmap(64, 64)
     pix.fill(Qt.transparent)
     color = QColor("#91939c") if value is None else QColor.fromHsv(round(value * 1.25), 185, 225)
     with QPainter(pix) as painter:
         painter.setRenderHint(QPainter.Antialiasing)
-        if text:
-            painter.setBrush(color)
-            painter.setPen(Qt.NoPen)
-            painter.drawRoundedRect(0, 6, 64, 52, 12, 12)
-            painter.setPen(Qt.black)
-            font = QFont("Sans Serif")
-            font.setBold(True)
-            font.setPixelSize(23 if len(text) <= 3 else 18)
-            painter.setFont(font)
-            painter.drawText(pix.rect(), Qt.AlignCenter, text)
-        else:
-            if name in LOGOS:
-                QSvgRenderer(str(RESOURCES / (LOGOS[name] + ".svg"))).render(painter)
-            else:
-                painter.setFont(QFont("Sans Serif", 34, QFont.Bold))
-                painter.drawText(pix.rect(), Qt.AlignCenter, name[:1].upper())
-            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-            painter.fillRect(pix.rect(), QColor("#91939c"))
-            painter.setCompositionMode(QPainter.CompositionMode_SourceAtop)
-            painter.fillRect(0, 0, round((value or 0) * 0.64), 64, color)
-            if name == p.COMBINED:
-                painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
-                painter.fillRect(46, 9, 18, 5, color)
-                painter.fillRect(53, 2, 5, 19, color)
+        painter.setBrush(color)
+        painter.setPen(Qt.NoPen)
+        painter.drawRoundedRect(0, 6, 64, 52, 12, 12)
+        painter.setPen(Qt.black)
+        font = QFont("Sans Serif")
+        font.setBold(True)
+        font.setPixelSize(23 if len(text) <= 3 else 18)
+        painter.setFont(font)
+        painter.drawText(pix.rect(), Qt.AlignCenter, text)
     return QIcon(pix)
+
+
+def pixmap_png(pix):
+    raw = QByteArray()
+    buf = QBuffer(raw)
+    buf.open(QIODevice.WriteOnly)
+    pix.save(buf, "PNG")
+    return bytes(raw)
+
+
+def ring_pixmap(value, size=32):
+    pix = QPixmap(size, size)
+    pix.fill(Qt.transparent)
+    pad = size * 0.16
+    rect = QRectF(pad, pad, size - 2 * pad, size - 2 * pad)
+    stroke = max(2.0, size * 0.125)
+    with QPainter(pix) as painter:
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(145, 147, 156, 90), stroke, Qt.SolidLine, Qt.RoundCap))
+        painter.drawEllipse(rect)
+        if value is not None and value > 0:
+            color = QColor.fromHsv(round(value * 1.25), 185, 225)
+            painter.setPen(QPen(color, stroke, Qt.SolidLine, Qt.RoundCap))
+            painter.drawArc(rect, 90 * 16, -round(value * 3.6 * 16))
+    return pix
+
+
+def ring_icon(value):
+    return QIcon(ring_pixmap(value, 32))
+
+
+def panel_strip(items, path):
+    """Render all enabled providers into one HiDPI top-bar strip SVG for GNOME."""
+    scale = 2
+    height = 18
+    gap = 10
+    label_gap = 4
+    font = QFont("Sans Serif")
+    font.setBold(True)
+    font.setPixelSize(12 * scale)
+    metrics = QFontMetrics(font)
+    parts = []
+    total_w = 0
+    for index, (name, value, label) in enumerate(items):
+        if index:
+            total_w += gap
+        x = total_w
+        total_w += height
+        text_x = None
+        if label:
+            text_x = total_w + label_gap
+            text_w = (metrics.horizontalAdvance(label) + scale - 1) // scale
+            total_w = text_x + text_w
+        parts.append((name, value, label, x, text_x))
+    width = max(height, total_w)
+    pix = QPixmap(width * scale, height * scale)
+    pix.fill(Qt.transparent)
+    with QPainter(pix) as painter:
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setFont(font)
+        painter.setPen(QColor("#f2f2f2"))
+        for name, value, label, x, text_x in parts:
+            painter.drawPixmap(x * scale, 0, logo_pixmap(name, value, height * scale))
+            if label and text_x is not None:
+                painter.drawText(
+                    QRectF(text_x * scale, 0, (width - text_x) * scale, height * scale),
+                    Qt.AlignLeft | Qt.AlignVCenter,
+                    label,
+                )
+    encoded = base64.b64encode(pixmap_png(pix)).decode("ascii")
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}">'
+        f'<image width="{width}" height="{height}" href="data:image/png;base64,{encoded}"/>'
+        f"</svg>"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(svg, encoding="utf-8")
+    return path
 
 
 class TrayFlyout(QDialog):
@@ -270,9 +399,21 @@ class Window(QWidget):
         self.busy = set()
         self.has_tray = start and QSystemTrayIcon.isSystemTrayAvailable()
         self.flyout = TrayFlyout(self) if self.has_tray and sys.platform == "win32" else None
+        self.panel_menu = sys.platform.startswith("linux") and self.has_tray
+        self.gnome_panel = None
+        self.panel_icon_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "usage-limits"
+        self.panel_icon_seq = 0
+        self.panel_icon_path = None
+        self.panel_icon_key = None
+        if self.panel_menu and GnomePanel is not None and "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+            try:
+                self.gnome_panel = GnomePanel(on_open=lambda: self.refresh(opening=True))
+            except Exception:
+                self.gnome_panel = None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(4)
         self.fetched.connect(self.receive)
+        self.setWindowIcon(QIcon(str(RESOURCES / "usage-limits.svg")))
         self.setWindowTitle("Usage Limits")
         self.resize(410, 560)
         self.setMinimumSize(340, 320)
@@ -306,8 +447,8 @@ class Window(QWidget):
         self.scroll.setFrameShape(QScrollArea.NoFrame)
         settings_layout.addWidget(self.scroll)
         self.tabs.addTab(settings, "Providers")
-        if self.flyout:
-            self.setWindowTitle("Usage Limits · Providers")
+        if self.flyout or self.panel_menu:
+            self.setWindowTitle("Usage Limits" if self.panel_menu else "Usage Limits · Providers")
             self.tabs.setCurrentWidget(settings)
             self.tabs.setTabVisible(0, False)
             self.tabs.tabBar().hide()
@@ -339,10 +480,17 @@ class Window(QWidget):
         self.reset.timeout.connect(self.hint)
         self.hint()
         self.menu = QMenu(self)
-        if not self.flyout:
-            self.menu.addAction("Overview", lambda: self.open_tab(0))
-        self.menu.addAction("Providers…", lambda: self.open_tab(1))
-        self.menu.addAction("Refresh Usage", lambda: self.refresh(force=True))
+        self.panel_rows = []
+        if self.panel_menu:
+            self.panel_end = self.menu.addSeparator()
+            self.menu.addAction("Refresh Usage", lambda: self.refresh(force=True))
+            self.menu.addAction("Add Provider…", self.add)
+            self.menu.addAction("Settings…", lambda: self.open_tab(1))
+        else:
+            if not self.flyout:
+                self.menu.addAction("Overview", lambda: self.open_tab(0))
+            self.menu.addAction("Providers…", lambda: self.open_tab(1))
+            self.menu.addAction("Refresh Usage", lambda: self.refresh(force=True))
         self.menu.addSeparator()
         self.menu.addAction("Quit Usage Limits", QApplication.quit)
         self.menu.aboutToShow.connect(lambda: self.refresh(opening=True))
@@ -511,7 +659,9 @@ class Window(QWidget):
     def activate(self, reason, key):
         if reason != QSystemTrayIcon.Trigger:
             return
-        if self.flyout is None:
+        if self.panel_menu:
+            self.menu.popup(QCursor.pos())
+        elif self.flyout is None:
             self.open_tab(0)
         else:
             self.refresh(opening=True)
@@ -523,27 +673,143 @@ class Window(QWidget):
                      and (v := limit.value()) is not None), default=None)
         return window, value
 
+    def cleanup_panel(self):
+        if self.gnome_panel is not None:
+            self.gnome_panel.close()
+            self.gnome_panel = None
+        if self.panel_icon_path is not None:
+            try:
+                self.panel_icon_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.panel_icon_path = None
+
+    def make_panel_svg(self, items):
+        key = tuple((name, None if value is None else round(value, 1), label) for name, value, label in items)
+        if self.panel_icon_key == key and self.panel_icon_path is not None and self.panel_icon_path.is_file():
+            return self.panel_icon_path
+        old = self.panel_icon_path
+        self.panel_icon_seq += 1
+        path = self.panel_icon_dir / f"tray-{os.getpid()}-{self.panel_icon_seq}.svg"
+        panel_strip(items, path)
+        self.panel_icon_path = path
+        self.panel_icon_key = key
+        if old is not None and old != path:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return path
+
+    def panel_entries(self):
+        entries = []
+        for name in self.order:
+            if name not in self.enabled:
+                continue
+            if entries:
+                entries.append(("", None, None))
+            value = self.tray_value(name)[1]
+            entries.append((name, logo_pixmap(name, value, 16), None))
+            limits = self.limits.get(name, [])
+            if not limits:
+                busy = self.source_name(name) in self.busy
+                entries.append(("Refreshing…" if busy else "Usage unavailable", None, None))
+            for limit in limits:
+                title = (limit.pool + " " + p.WINDOWS[limit.window]).strip()
+                reading = limit.value()
+                remaining = p.percentage(reading) + " left" if reading is not None else ""
+                text = "  ·  ".join(filter(None, (title, remaining, limit.countdown())))
+                entries.append((text, ring_pixmap(reading, 16), None))
+        if not entries:
+            entries.append(("No providers enabled", None, None))
+        return entries
+
+    def update_panel_menu(self):
+        # GNOME exports ordinary actions over D-Bus. Keep them stable during refresh.
+        rows = self.panel_entries()
+        while len(self.panel_rows) > len(rows):
+            action = self.panel_rows.pop()
+            self.menu.removeAction(action)
+            action.deleteLater()
+        for index, (text, pix, _) in enumerate(rows):
+            if index == len(self.panel_rows):
+                action = QAction(self.menu)
+                self.menu.insertAction(self.panel_end, action)
+                self.panel_rows.append(action)
+            action = self.panel_rows[index]
+            action.setSeparator(not text)
+            action.setText(text.replace("&", "&&"))
+            if pix is not None:
+                action.setIcon(QIcon(pix))
+            elif not action.icon().isNull():
+                action.setIcon(QIcon())
+
+    def update_gnome_panel(self):
+        items = []
+        tips = []
+        for name in self.order:
+            if name not in self.enabled:
+                continue
+            _, value = self.tray_value(name)
+            label = p.percentage(value)
+            show = self.mode is not None and show_percent(self.mode.currentText(), value, self.threshold.value())
+            items.append((name, value, label if show else None))
+            tips.append(f"{name} {label}")
+        if items:
+            svg_path = self.make_panel_svg(items)
+            title = "  ·  ".join(tips)
+        else:
+            svg_path = RESOURCES / "usage-limits.svg"
+            title = "Usage Limits"
+        menu_items = []
+        for text, pix, cb in self.panel_entries():
+            if not text:
+                menu_items.append({"separator": True})
+            else:
+                menu_items.append({
+                    "separator": False,
+                    "label": text,
+                    "icon_png": pixmap_png(pix) if pix is not None else None,
+                    "enabled": True,
+                    "callback": cb,
+                })
+        menu_items.extend([
+            {"separator": True},
+            {"separator": False, "label": "Refresh Usage", "callback": lambda: self.refresh(force=True)},
+            {"separator": False, "label": "Add Provider…", "callback": self.add},
+            {"separator": False, "label": "Settings…", "icon_name": "preferences-system-symbolic",
+             "callback": lambda: self.open_tab(1)},
+            {"separator": True},
+            {"separator": False, "label": "Quit Usage Limits", "callback": QApplication.quit},
+        ])
+        self.gnome_panel.update(svg_path, title, menu_items)
+
     def paint_readings(self):
         if self.mode is not None:
             self.threshold.setVisible(self.mode.currentText() == "At or below")
-        if not self.flyout:
+        if not self.flyout and not self.panel_menu:
             self.paint_overview()
+        if self.panel_menu:
+            self.update_panel_menu()
         wanted = set()
-        for name in self.order:
-            if not self.has_tray or name not in self.enabled:
-                continue
-            window, value = self.tray_value(name)
-            label = p.percentage(value)
-            image = icon(name, value)
-            tip = f"{name} · {p.WINDOWS[window]} · {label}"
-            self.tray((name, False), image, tip)
-            wanted.add((name, False))
-            if self.mode is not None and show_percent(self.mode.currentText(), value, self.threshold.value()):
-                self.tray((name, True), icon(name, value, label), tip)
-                wanted.add((name, True))
-        if not self.enabled and self.has_tray:
-            self.tray(None, icon("Usage", None), "Usage Limits")
-            wanted.add(None)
+        if self.gnome_panel is not None:
+            self.update_gnome_panel()
+        else:
+            for name in self.order:
+                if not self.has_tray or name not in self.enabled:
+                    continue
+                window, value = self.tray_value(name)
+                label = p.percentage(value)
+                image = icon(name, value)
+                tip = f"{name} · {p.WINDOWS[window]} · {label}"
+                self.tray((name, False), image, tip)
+                wanted.add((name, False))
+                if self.mode is not None and show_percent(self.mode.currentText(), value, self.threshold.value()):
+                    self.tray((name, True), icon(name, value, label), tip)
+                    wanted.add((name, True))
+            if not self.enabled and self.has_tray:
+                self.tray(None, self.windowIcon(), "Usage Limits")
+                wanted.add(None)
         if self.flyout and self.flyout.isVisible():
             self.flyout.update_values()
         for key in self.trays.keys() - wanted:
@@ -627,16 +893,20 @@ class Window(QWidget):
             self.hide()
             event.ignore()
         else:
+            self.cleanup_panel()
             event.accept()
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setApplicationName("Usage Limits")
+    if sys.platform.startswith("linux"):
+        app.setDesktopFileName("usage-limits")
     window = Window()
+    app.aboutToQuit.connect(window.cleanup_panel)
     app.setQuitOnLastWindowClosed(not window.has_tray)
     if window.flyout and window.has_tray:
         window.flyout.show_for(next((n for n in window.order if n in window.enabled), None))
-    else:
+    elif not window.panel_menu:
         window.show()
     sys.exit(app.exec())

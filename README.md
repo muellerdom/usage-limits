@@ -1,4 +1,7 @@
-# Usage Limits
+<p align="center">
+  <img src="Resources/usage-limits.svg" width="96" alt="">
+</p>
+<h1 align="center">Usage Limits</h1>
 
 [![Desktop checks](https://github.com/muellerdom/usage-limits/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/muellerdom/usage-limits/actions/workflows/test.yml)
 [![GitHub stars](https://img.shields.io/github/stars/muellerdom/usage-limits?style=flat&logo=github&color=e8a23a)](https://github.com/muellerdom/usage-limits/stargazers)
@@ -64,6 +67,17 @@ Click the logo to see all providers and reset times. The gear opens provider set
 
 </details>
 
+### Linux
+
+On GNOME (with `ubuntu-appindicators`), Usage Limits renders all enabled provider logos and inline percentages in one top-bar strip. Clicking it opens a native GNOME top-bar menu with circular quota rings, reset countdowns, and **Settings…**. On other Linux desktops, it uses standard system tray icons and the same menu.
+
+<p align="center">
+  <img src="docs/linux-overview.png" width="410" alt="Linux overview showing weekly and five-hour quotas for Antigravity, Codex and Claude Code">
+  <img src="docs/linux-providers.png" width="410" alt="Linux provider settings with weekly quotas selected and a 20% threshold">
+</p>
+
+These screenshots use sample data rendered on Debian 13. The tray and window styling depend on your desktop environment.
+
 ## Choose what you see
 
 - **Weekly or 5 hours** — choose independently for each icon in **Providers**. The overview keeps both windows and reset countdowns visible.
@@ -120,14 +134,17 @@ Run in a desktop session. On other distributions install equivalent Python, Qt p
 
 ```sh
 sudo apt update
-sudo apt install python3-venv libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 \
+sudo apt install python3-venv python3-gi libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 \
   libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0
-python3 -m venv .venv
+python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install --only-binary=:all: -r desktop/requirements.txt
+.venv/bin/python desktop/usage_limits.py --install-desktop
 .venv/bin/python desktop/usage_limits.py
 ```
 
-On Windows, the tray shows one full-size logo per enabled provider. Click a tray icon to open the Usage Limits flyout above the clock. Each tile shows the remaining percentage for the configured window. Select a tile for reset times, or use the gear for provider settings. On Linux, click a tray icon for the overview. Right-click on either platform for actions. Linux may place percentage badges separately from logos. The arrows control the order in the flyout or overview. Closing the window keeps the app running when a tray is available. Use **Quit Usage Limits** to exit. If no tray is detected, keep the overview window open.
+`--install-desktop` writes `~/.local/share/applications/usage-limits.desktop` so **Usage Limits** appears in application search with its icon.
+
+On Windows, the tray shows one full-size logo per enabled provider. Click a tray icon to open the Usage Limits flyout above the clock. Each tile shows the remaining percentage for the configured window. Select a tile for reset times, or use the gear for provider settings. On Linux, click the top-bar strip (or tray icon) for the native panel menu with quota rings, reset countdowns and **Settings…**. The arrows control the order in the panel, flyout or overview. Closing the window keeps the app running when a tray is available. Use **Quit Usage Limits** to exit. If no tray is detected, keep the overview window open.
 
 ## Connect a provider
 

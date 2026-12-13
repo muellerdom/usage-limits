@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Usage Limits</title>
+  <defs>
+    <linearGradient id="tile" x2="0.8" y2="1">
+      <stop stop-color="#173a58"/>
+      <stop offset="1" stop-color="#0a142d"/>
+    </linearGradient>
+    <linearGradient id="level" x1="0" y1="0" x2=".95" y2=".2">
+      <stop stop-color="#66f3c7"/>
+      <stop offset="1" stop-color="#35bdff"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)"/>
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path d="M17 17v16a15 15 0 0 0 30 0V17" stroke="#38506b"/>
+    <path d="M17 17v16a15 15 0 0 0 30 0" stroke="url(#level)"/>
+    <path d="M33 17h14" stroke="#fff"/>
+  </g>
+</svg>

@@ -114,7 +114,10 @@ struct Snapshot {
 
     func remaining(_ window: QuotaWindow, at now: Date, group: QuotaGroup = .main) -> Double? {
         pools.filter { $0.group == group }
-            .flatMap(\.limits).filter { $0.minutes == window.rawValue }.compactMap { $0.value(at: now) }.min()
+            .flatMap(\.limits)
+            .filter { $0.minutes == window.rawValue }
+            .compactMap { $0.value(at: now) }
+            .min()
     }
 }
 
@@ -173,8 +176,8 @@ enum Parse {
     static func codex(_ result: Object) throws -> Snapshot {
         var pools = result["rateLimitsByLimitId"] as? [String: Object] ?? [:]
         if pools.isEmpty, let main = result["rateLimits"] as? Object { pools["codex"] = main }
-        return try snapshot(pools.keys.sorted().map { key in
-            let pool = pools[key]!
+        let sorted = pools.sorted { $0.key < $1.key }
+        return try snapshot(sorted.map { key, pool in
             let limits = ["primary", "secondary"].compactMap { field -> Limit? in
                 guard let window = pool[field] as? Object,
                       let minutes = window["windowDurationMins"] as? Int else { return nil }
