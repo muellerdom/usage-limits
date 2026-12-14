@@ -72,11 +72,32 @@ Click the logo to see all providers and reset times. The gear opens provider set
 On GNOME (with `ubuntu-appindicators`), Usage Limits renders all enabled provider logos and inline percentages in one top-bar strip. Clicking it opens a native GNOME top-bar menu with circular quota rings, reset countdowns, and **Settings…**. On other Linux desktops, it uses standard system tray icons and the same menu.
 
 <p align="center">
-  <img src="docs/linux-overview.png" width="410" alt="Linux overview showing weekly and five-hour quotas for Antigravity, Codex and Claude Code">
+  <img src="docs/linux-desktop.png" width="860" alt="Ubuntu 24.04 desktop showing Usage Limits in the GNOME top bar and the open native top-bar panel menu with sample quotas">
+</p>
+
+<details>
+<summary>Top bar and panel menu close-ups</summary>
+
+<p align="center">
+  <img src="docs/linux-top-bar.png" width="380" alt="Ubuntu GNOME top bar with Antigravity, Codex and Claude Code logos and percentages">
+</p>
+
+<p align="center">
+  <img src="docs/linux-panel.png" width="360" alt="Native GNOME top-bar menu showing weekly and five-hour quotas, circular progress rings, reset countdowns and Settings">
+</p>
+
+</details>
+
+<details>
+<summary>Linux settings</summary>
+
+<p align="center">
   <img src="docs/linux-providers.png" width="410" alt="Linux provider settings with weekly quotas selected and a 20% threshold">
 </p>
 
-These screenshots use sample data rendered on Debian 13. The tray and window styling depend on your desktop environment.
+</details>
+
+These screenshots use sample data on Ubuntu 24.04 (GNOME). The tray and window styling depend on your desktop environment.
 
 ## Choose what you see
 
