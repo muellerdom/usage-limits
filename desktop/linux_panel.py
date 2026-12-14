@@ -1,4 +1,4 @@
-"""Native GNOME / StatusNotifierItem top-bar strip and D-Bus menu for Linux."""
+"""Native StatusNotifierItem top-bar strip and D-Bus menu for Linux."""
 from pathlib import Path
 
 try:
@@ -109,13 +109,21 @@ def _item_props(item):
     return props
 
 
-class GnomePanel:
+class StatusPanel:
     """Single wide StatusNotifierItem (empty IconPixmap) + native D-Bus menu."""
 
-    def __init__(self, on_open=None):
+    def __init__(self, on_open=None, index=0):
         if Gio is None:
             raise RuntimeError("PyGObject (gi.repository.Gio) is unavailable")
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.index = index
+        if index:
+            # Waybar removes an item when its D-Bus owner disappears.
+            self.bus = Gio.DBusConnection.new_for_address_sync(
+                Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None),
+                Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        else:
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.on_open = on_open
         self.icon_path = ""
         self.title = "Usage Limits"
@@ -203,12 +211,14 @@ class GnomePanel:
         for reg in self._regs:
             self.bus.unregister_object(reg)
         self._regs.clear()
+        if self.index and not self.bus.is_closed():
+            self.bus.close_sync(None)
 
     def _sni_prop(self, _conn, _sender, _path, _iface, name):
         empty_pixmaps = GLib.Variant("a(iiay)", [])
         values = {
             "Category": GLib.Variant("s", "ApplicationStatus"),
-            "Id": GLib.Variant("s", "usage-limits"),
+            "Id": GLib.Variant("s", f"usage-limits-{self.index}" if self.index else "usage-limits"),
             "Title": GLib.Variant("s", self.title),
             "Status": GLib.Variant("s", "Active"),
             "WindowId": GLib.Variant("i", 0),

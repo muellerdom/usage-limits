@@ -8,9 +8,9 @@ import time
 
 import providers as p
 try:
-    from linux_panel import GnomePanel
+    from linux_panel import StatusPanel
 except ImportError:
-    GnomePanel = None
+    StatusPanel = None
 
 if __name__ == "__main__" and "--claude-status" in sys.argv:
     try:
@@ -28,7 +28,8 @@ def install_desktop_entry(applications_dir=None, executable=None):
     applications_dir = Path(applications_dir)
     applications_dir.mkdir(parents=True, exist_ok=True)
     script = Path(__file__).resolve()
-    python_bin = Path(executable or sys.executable).resolve()
+    # Resolving the venv symlink would launch system Python without the app's packages.
+    python_bin = Path(executable or sys.executable).absolute()
     icon_path = (script.parents[1] / "Resources/usage-limits.svg").resolve()
     entry = (
         "[Desktop Entry]\n"
@@ -142,11 +143,20 @@ def ring_icon(value):
     return QIcon(ring_pixmap(value, 32))
 
 
-def panel_strip(items, path):
-    """Render all enabled providers into one HiDPI top-bar strip SVG for GNOME."""
+def waybar_groups(items):
+    """Waybar caps each tray item at four times its height."""
+    groups = []
+    for item in items:
+        if not groups or item[2] or groups[-1][-1][2] or len(groups[-1]) == 3:
+            groups.append([])
+        groups[-1].append(item)
+    return groups or [[]]
+
+
+def panel_strip(items, path, gap=10):
+    """Render all enabled providers into one HiDPI top-bar strip SVG for the panel."""
     scale = 2
     height = 18
-    gap = 10
     label_gap = 4
     font = QFont("Sans Serif")
     font.setBold(True)
@@ -400,16 +410,14 @@ class Window(QWidget):
         self.has_tray = start and QSystemTrayIcon.isSystemTrayAvailable()
         self.flyout = TrayFlyout(self) if self.has_tray and sys.platform == "win32" else None
         self.panel_menu = sys.platform.startswith("linux") and self.has_tray
-        self.gnome_panel = None
+        desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+        self.waybar = "hyprland" in desktops or (not any(desktops) and bool(os.getenv("HYPRLAND_INSTANCE_SIGNATURE")))
+        self.panels = []
         self.panel_icon_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "usage-limits"
         self.panel_icon_seq = 0
-        self.panel_icon_path = None
-        self.panel_icon_key = None
-        if self.panel_menu and GnomePanel is not None and "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
-            try:
-                self.gnome_panel = GnomePanel(on_open=lambda: self.refresh(opening=True))
-            except Exception:
-                self.gnome_panel = None
+        self.panel_icons = {}
+        if self.panel_menu and StatusPanel is not None and ("gnome" in desktops or self.waybar):
+            self.resize_panels(1)
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(4)
         self.fetched.connect(self.receive)
@@ -673,32 +681,43 @@ class Window(QWidget):
                      and (v := limit.value()) is not None), default=None)
         return window, value
 
-    def cleanup_panel(self):
-        if self.gnome_panel is not None:
-            self.gnome_panel.close()
-            self.gnome_panel = None
-        if self.panel_icon_path is not None:
+    def resize_panels(self, count):
+        while len(self.panels) > count:
+            self.panels.pop().close()
+            self.remove_panel_icon(len(self.panels))
+        while len(self.panels) < count:
             try:
-                self.panel_icon_path.unlink(missing_ok=True)
+                panel = StatusPanel(on_open=lambda: self.refresh(opening=True), index=len(self.panels))
+            except Exception as error:
+                print(f"Using Qt tray icons: {error}", file=sys.stderr)
+                self.cleanup_panel()
+                return
+            self.panels.append(panel)
+
+    def remove_panel_icon(self, index):
+        if index in self.panel_icons:
+            _, path = self.panel_icons.pop(index)
+            try:
+                path.unlink(missing_ok=True)
             except OSError:
                 pass
-            self.panel_icon_path = None
 
-    def make_panel_svg(self, items):
+    def cleanup_panel(self):
+        self.resize_panels(0)
+
+    def make_panel_svg(self, index, items):
+        if not items:
+            self.remove_panel_icon(index)
+            return RESOURCES / "usage-limits.svg"
         key = tuple((name, None if value is None else round(value, 1), label) for name, value, label in items)
-        if self.panel_icon_key == key and self.panel_icon_path is not None and self.panel_icon_path.is_file():
-            return self.panel_icon_path
-        old = self.panel_icon_path
+        old_key, old_path = self.panel_icons.get(index, (None, None))
+        if old_key == key and old_path.is_file():
+            return old_path
         self.panel_icon_seq += 1
         path = self.panel_icon_dir / f"tray-{os.getpid()}-{self.panel_icon_seq}.svg"
-        panel_strip(items, path)
-        self.panel_icon_path = path
-        self.panel_icon_key = key
-        if old is not None and old != path:
-            try:
-                old.unlink(missing_ok=True)
-            except OSError:
-                pass
+        panel_strip(items, path, gap=6 if self.waybar else 10)
+        self.remove_panel_icon(index)
+        self.panel_icons[index] = (key, path)
         return path
 
     def panel_entries(self):
@@ -744,9 +763,8 @@ class Window(QWidget):
             elif not action.icon().isNull():
                 action.setIcon(QIcon())
 
-    def update_gnome_panel(self):
+    def update_native_panels(self):
         items = []
-        tips = []
         for name in self.order:
             if name not in self.enabled:
                 continue
@@ -754,13 +772,8 @@ class Window(QWidget):
             label = p.percentage(value)
             show = self.mode is not None and show_percent(self.mode.currentText(), value, self.threshold.value())
             items.append((name, value, label if show else None))
-            tips.append(f"{name} {label}")
-        if items:
-            svg_path = self.make_panel_svg(items)
-            title = "  ·  ".join(tips)
-        else:
-            svg_path = RESOURCES / "usage-limits.svg"
-            title = "Usage Limits"
+        groups = waybar_groups(items) if self.waybar else [items]
+        self.resize_panels(len(groups))
         menu_items = []
         for text, pix, cb in self.panel_entries():
             if not text:
@@ -782,7 +795,10 @@ class Window(QWidget):
             {"separator": True},
             {"separator": False, "label": "Quit Usage Limits", "callback": QApplication.quit},
         ])
-        self.gnome_panel.update(svg_path, title, menu_items)
+        for index, panel in enumerate(self.panels):
+            group = groups[index]
+            title = "  ·  ".join(f"{name} {p.percentage(value)}" for name, value, _ in group)
+            panel.update(self.make_panel_svg(index, group), title or "Usage Limits", menu_items)
 
     def paint_readings(self):
         if self.mode is not None:
@@ -792,9 +808,9 @@ class Window(QWidget):
         if self.panel_menu:
             self.update_panel_menu()
         wanted = set()
-        if self.gnome_panel is not None:
-            self.update_gnome_panel()
-        else:
+        if self.panels:
+            self.update_native_panels()
+        if not self.panels:
             for name in self.order:
                 if not self.has_tray or name not in self.enabled:
                     continue

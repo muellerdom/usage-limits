@@ -10,7 +10,7 @@
 
 See how much AI quota you have left before starting your next task. Usage Limits lives in the macOS menu bar or the Windows and Linux system tray. Each logo fills from left to right with the remaining allowance.
 
-[Install](#install) · [Connect a provider](#connect-a-provider) · [Add a JSON feed](#add-a-json-feed) · [Privacy](#privacy-and-security) · [Tests](#tests)
+[Install](#install) · [Arch Linux and Omarchy](#arch-linux-and-omarchy) · [Connect a provider](#connect-a-provider) · [Add a JSON feed](#add-a-json-feed) · [Privacy](#privacy-and-security) · [Tests](#tests)
 
 ## Screenshots
 
@@ -69,7 +69,7 @@ Click the logo to see all providers and reset times. The gear opens provider set
 
 ### Linux
 
-On GNOME (with `ubuntu-appindicators`), Usage Limits renders all enabled provider logos and inline percentages in one top-bar strip. Clicking it opens a native GNOME top-bar menu with circular quota rings, reset countdowns, and **Settings…**. On other Linux desktops, it uses standard system tray icons and the same menu.
+On GNOME with AppIndicator support, Usage Limits renders all enabled provider logos and inline percentages in one top-bar strip. Clicking it opens a native GNOME top-bar menu with circular quota rings, reset countdowns, and **Settings…**. On Hyprland with Waybar, up to three logos share a tray item. A visible percentage stays with its logo in a separate item. Other Linux desktops use standard system tray icons.
 
 <p align="center">
   <img src="docs/linux-desktop.png" width="860" alt="Ubuntu 24.04 desktop showing Usage Limits in the GNOME top bar and the open native top-bar panel menu with sample quotas">
@@ -162,6 +162,24 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/python desktop/usage_limits.py --install-desktop
 .venv/bin/python desktop/usage_limits.py
 ```
+
+### Arch Linux and Omarchy
+
+Run these commands from the extracted project directory. Use Arch’s system Python so Qt and PyGObject are available to the same interpreter.
+
+```sh
+sudo pacman -S --needed pyside6 qt6-svg qt6-wayland python-gobject
+/usr/bin/python desktop/usage_limits.py --install-desktop
+/usr/bin/python desktop/usage_limits.py
+```
+
+**Omarchy (Hyprland and Waybar)** uses the existing Waybar tray. Open the tray arrow to see hidden items. To keep the entire tray visible, replace `"group/tray-expander"` with `"tray"` in `modules-right` in `~/.config/waybar/config.jsonc` and reload Waybar. Usage Limits leaves your Waybar configuration unchanged. Choose **Off** under **Settings… → Tray percentage** for the most compact layout.
+
+**GNOME only** requires an active AppIndicator extension for the top bar. Install `gnome-shell-extension-appindicator` with pacman, log out and back in, then run `gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com` and restart Usage Limits.
+
+If you see the overview window instead of tray icons, check that your desktop provides a system tray. If you see individual logos and detached percentages, check that the Python interpreter running Usage Limits can import `gi.repository.Gio`.
+
+### Desktop launcher and tray
 
 `--install-desktop` writes `~/.local/share/applications/usage-limits.desktop` so **Usage Limits** appears in application search with its icon.
 

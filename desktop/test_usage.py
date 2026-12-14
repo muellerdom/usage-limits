@@ -1,9 +1,11 @@
 import io
 import os
+import sys
 from pathlib import Path
 import tempfile
 import time
 import unittest
+from xml.etree import ElementTree
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -118,7 +120,85 @@ class Checks(unittest.TestCase):
                 panel.reject()
                 w.close()
 
+    def test_desktop_launcher_preserves_venv(self):
+        if os.name == "nt":
+            self.skipTest("Linux launcher")
+        with tempfile.TemporaryDirectory() as d:
+            python = Path(d) / "my venv" / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.symlink_to(sys.executable)
+            entry = install_desktop_entry(d, python)
+            self.assertIn(f'Exec="{python}" ', entry.read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(sys.platform == "linux" and os.getenv("DBUS_SESSION_BUS_ADDRESS"),
+                         "requires a Linux session bus")
+    def test_waybar_dbus_items(self):
+        from linux_panel import Gio, StatusPanel
+        if not Gio:
+            self.skipTest("requires PyGObject")
+        first = StatusPanel()
+        self.addCleanup(first.close)
+        second = StatusPanel(index=1)
+        self.addCleanup(second.close)
+        self.assertNotEqual(first.bus.get_unique_name(), second.bus.get_unique_name())
+        second.update("/tmp/test.svg", "Codex 54%", [{"label": "Settings…", "separator": False}])
+        self.assertEqual(second._sni_prop(None, None, None, None, "Id").unpack(), "usage-limits-1")
+        self.assertEqual(len(second._node_variant(0, -1)[2]), 1)
+        second.close()
+        self.assertTrue(second.bus.is_closed())
+        self.assertFalse(first.bus.is_closed())
+
     @patch("usage_limits.sys.platform", "linux")
+    def test_waybar_panel(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(
+                os.environ, {"XDG_CURRENT_DESKTOP": "Hyprland", "XDG_RUNTIME_DIR": d}), patch.object(
+                QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), patch.object(
+                Window, "refresh"), patch.object(Window, "tray") as tray, patch(
+                "usage_limits.StatusPanel") as panel:
+            w = Window(Path(d) / "settings.json")
+            w.timer.stop()
+            w.enabled = {p.AGY, p.CODEX, p.CLAUDE}
+            w.mode.setCurrentText("Off")
+            w.paint_readings()
+            self.assertEqual(len(w.panels), 1)
+            path, title, menu = panel.return_value.update.call_args.args
+            self.assertEqual(int(ElementTree.parse(path).getroot().get("width")), 66)
+            self.assertIn("Settings…", [item.get("label") for item in menu])
+            w.limits[p.CODEX] = [p.Limit("weekly", 100)]
+            w.mode.setCurrentText("Always")
+            self.assertEqual(len(w.panels), 3)
+            for _, path in w.panel_icons.values():
+                svg = ElementTree.parse(path).getroot()
+                self.assertLessEqual(int(svg.get("width")), 4 * int(svg.get("height")))
+            w.mode.setCurrentText("Off")
+            self.assertEqual(len(w.panels), 1)
+            self.assertEqual(len(w.panel_icons), 1)
+            tray.assert_not_called()
+            w.close()
+            self.assertFalse(w.panel_icons)
+
+    @patch("usage_limits.sys.platform", "linux")
+    def test_gnome_panel(self):
+        for desktop in ("GNOME", "ubuntu:GNOME"):
+            with self.subTest(desktop=desktop), tempfile.TemporaryDirectory() as d, patch.dict(
+                    os.environ, {"XDG_CURRENT_DESKTOP": desktop, "XDG_RUNTIME_DIR": d}), patch.object(
+                    QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), patch.object(
+                    Window, "refresh"), patch.object(Window, "tray") as tray, patch(
+                    "usage_limits.StatusPanel") as panel:
+                w = Window(Path(d) / "settings.json")
+                w.timer.stop()
+                w.limits[p.CODEX] = [p.Limit("weekly", 13)]
+                w.paint_readings()
+                tray.assert_not_called()
+                path, title, menu = panel.return_value.update.call_args.args
+                self.assertTrue(path.is_file())
+                self.assertIn("Codex 13%", title)
+                self.assertIn("Settings…", [item.get("label") for item in menu])
+                w.close()
+                self.assertFalse(path.exists())
+
+    @patch("usage_limits.sys.platform", "linux")
+    @patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE"})
     def test_linux_panel(self):
         with tempfile.TemporaryDirectory() as d, patch.object(
                 QSystemTrayIcon, "isSystemTrayAvailable", return_value=True), patch.object(
